@@ -1,0 +1,3956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FOOTAGE_04 // CAM-04</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      font-family: "Courier New", Courier, monospace;
+      color: #c8cbc6;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* Minimalist Diegetic Top-Right Bodycam / VHS OSD */
+    #hud-osd {
+      position: fixed;
+      top: 22px;
+      right: 26px;
+      z-index: 15;
+      pointer-events: none;
+      text-align: right;
+      font-size: 13px;
+      line-height: 1.42;
+      letter-spacing: 0.08em;
+      color: rgba(224, 228, 222, 0.72);
+      text-shadow: 0 0 4px rgba(0, 0, 0, 0.92);
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+
+    #hud-osd.visible {
+      opacity: 1;
+    }
+
+    #hud-osd .osd-top {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 7px;
+      font-weight: 600;
+    }
+
+    #hud-osd .rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(185, 26, 26, 0.88);
+      box-shadow: 0 0 5px rgba(165, 20, 20, 0.55);
+      animation: recBlink 1.15s steps(2, start) infinite;
+    }
+
+    #hud-osd.vhs-mode {
+      color: rgba(202, 224, 206, 0.7);
+      text-shadow: 1px 0 2px rgba(255, 50, 50, 0.28), -1px 0 2px rgba(60, 255, 175, 0.25), 0 0 4px rgba(0, 0, 0, 0.95);
+    }
+
+    #hud-osd.vhs-mode .rec-dot {
+      display: none;
+    }
+
+    @keyframes recBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.12; }
+    }
+
+    /* Static noise canvas for death/signal loss */
+    #static-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 25;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s linear;
+    }
+
+    /* Minimal dark bodycam overlays */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(14, 15, 14, 0.84) 0%, rgba(3, 4, 3, 0.97) 100%);
+      cursor: pointer;
+      padding: 24px;
+      text-align: center;
+    }
+
+    .overlay.subtle-bg {
+      background: rgba(4, 5, 4, 0.68);
+    }
+
+    .overlay.hidden {
+      display: none;
+    }
+
+    .overlay-tag {
+      font-size: 11px;
+      letter-spacing: 0.28em;
+      color: rgba(165, 170, 164, 0.55);
+      margin-bottom: 14px;
+    }
+
+    .overlay-action {
+      font-size: 15px;
+      letter-spacing: 0.22em;
+      color: rgba(226, 230, 224, 0.9);
+      padding: 12px 24px;
+      border: 1px solid rgba(185, 190, 184, 0.28);
+      background: rgba(12, 13, 12, 0.6);
+      margin-bottom: 24px;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .overlay:hover .overlay-action {
+      border-color: rgba(220, 224, 218, 0.62);
+      background: rgba(24, 26, 24, 0.72);
+    }
+
+    .overlay-hints {
+      font-size: 11px;
+      line-height: 1.8;
+      letter-spacing: 0.12em;
+      color: rgba(160, 165, 158, 0.56);
+      max-width: 680px;
+    }
+
+    .overlay-dead {
+      color: rgba(190, 192, 188, 0.82);
+      font-size: 14px;
+      letter-spacing: 0.26em;
+      margin-bottom: 18px;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Minimalist Top-Right OSD (ONLY in-game UI element) -->
+  <div id="hud-osd">
+    <div class="osd-top">
+      <span class="rec-dot"></span>
+      <span id="osd-label">REC &nbsp;CAM-04</span>
+    </div>
+    <div id="osd-time">2026-11-30 01:34:00</div>
+  </div>
+
+  <!-- Static Burst Canvas -->
+  <canvas id="static-canvas"></canvas>
+
+  <!-- Start Screen -->
+  <div id="start-overlay" class="overlay">
+    <div class="overlay-tag">ARCHIVE // ST. JUDE ANNEX // WARD 04</div>
+    <div class="overlay-action">CLICK TO INITIALIZE CAM-04</div>
+    <div class="overlay-hints">
+      WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; Mouse Aim &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
+    </div>
+  </div>
+
+  <!-- Pause / Re-Lock Screen -->
+  <div id="pause-overlay" class="overlay subtle-bg hidden">
+    <div class="overlay-tag">CAM-04 // SIGNAL PAUSED</div>
+    <div class="overlay-action">CLICK TO RESUME FEED</div>
+    <div class="overlay-hints">
+      WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
+    </div>
+  </div>
+
+  <!-- Signal Lost Screen -->
+  <div id="death-overlay" class="overlay hidden">
+    <div class="overlay-dead">NO SIGNAL // CAM-04 TERMINATED</div>
+    <div class="overlay-action">CLICK TO REINITIALIZE FEED</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+    // =========================================================================
+    // 0. PRE-ALLOCATED SCRATCH OBJECTS (ZERO PER-FRAME GC ALLOCATIONS)
+    // =========================================================================
+    const _v1 = new THREE.Vector3();
+    const _v2 = new THREE.Vector3();
+    const _v3 = new THREE.Vector3();
+    const _v4 = new THREE.Vector3();
+    const _v5 = new THREE.Vector3();
+    const _v6 = new THREE.Vector3();
+    const _v7 = new THREE.Vector3();
+    const _v8 = new THREE.Vector3();
+    const _up = new THREE.Vector3(0, 1, 0);
+    const _fwd = new THREE.Vector3(0, 0, -1);
+    const _q1 = new THREE.Quaternion();
+    const _q2 = new THREE.Quaternion();
+    const _e1 = new THREE.Euler(0, 0, 0, 'YXZ');
+    const _m1 = new THREE.Matrix4();
+    const _s1 = new THREE.Vector3();
+    const _c1 = new THREE.Color();
+    const _raycaster = new THREE.Raycaster();
+
+    const CELL_SIZE = 3.2;
+    const WALL_HEIGHT = 3.4;
+
+    // Deterministic pseudo-random helper for consistent procedural textures
+    function hash2D(x, y) {
+      const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    }
+
+    function valueNoise2D(x, y) {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      const fx = x - ix;
+      const fy = y - iy;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const a = hash2D(ix, iy);
+      const b = hash2D(ix + 1, iy);
+      const c = hash2D(ix, iy + 1);
+      const d = hash2D(ix + 1, iy + 1);
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    }
+
+    function fbm2D(x, y, octaves = 4) {
+      let val = 0;
+      let amp = 0.5;
+      let freq = 1;
+      for (let i = 0; i < octaves; i++) {
+        val += amp * valueNoise2D(x * freq, y * freq);
+        freq *= 2.02;
+        amp *= 0.5;
+      }
+      return val;
+    }
+
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      return c;
+    }
+
+    // =========================================================================
+    // 1. PROCEDURAL PBR TEXTURES (REALISTIC DESATURATED HOSPITAL + CLEAN OPTICS)
+    // =========================================================================
+    function createConcreteWallMaps() {
+      const size = 512;
+      const dC = makeCanvas(size, size);
+      const bC = makeCanvas(size, size);
+      const rC = makeCanvas(size, size);
+      const dCtx = dC.getContext('2d');
+      const bCtx = bC.getContext('2d');
+      const rCtx = rC.getContext('2d');
+
+      const dImg = dCtx.createImageData(size, size);
+      const bImg = bCtx.createImageData(size, size);
+      const rImg = rCtx.createImageData(size, size);
+
+      for (let y = 0; y < size; y++) {
+        const ny = y / size;
+        // Hospital lower wainscot wall band + peeling paint line
+        const isLower = ny > 0.56;
+        for (let x = 0; x < size; x++) {
+          const nx = x / size;
+          const n1 = fbm2D(nx * 9.0, ny * 9.0, 4);
+          const n2 = fbm2D(nx * 28.0 + 7.1, ny * 28.0 + 3.4, 3);
+          const damp = fbm2D(nx * 4.5 + 1.3, ny * 2.2, 4);
+
+          // Water leaks trickling down from ceiling
+          const drip = fbm2D(nx * 22.0, ny * 2.0, 3);
+          const stain = Math.max(0, drip - 0.54) * (1.0 - ny * 0.7) * 1.9;
+          // Mold clusters near baseboards & corners
+          const mold = Math.max(0, damp - 0.56) * (ny > 0.65 ? 1.8 : 0.75);
+
+          let baseR = isLower ? 68 : 96;
+          let baseG = isLower ? 73 : 98;
+          let baseB = isLower ? 69 : 92;
+
+          // Peeling plaster patches revealing dark concrete underneath
+          const peelNoise = fbm2D(nx * 6.5 + 11.2, ny * 6.5 + 4.8, 4);
+          let bumpVal = 128 + (n2 - 0.5) * 60;
+          let roughVal = 218 + (n2 - 0.5) * 32;
+
+          if (peelNoise > 0.68) {
+            baseR -= 26;
+            baseG -= 26;
+            baseB -= 25;
+            bumpVal -= 52;
+            roughVal = 242;
+          }
+
+          // Grime, water streaks & mold darkening
+          const shade = (n1 - 0.5) * 28 + (n2 - 0.5) * 14 - stain * 48 - mold * 46;
+          const r = Math.max(14, Math.min(200, baseR + shade));
+          const g = Math.max(16, Math.min(200, baseG + shade + mold * 6));
+          const b = Math.max(14, Math.min(196, baseB + shade - stain * 6));
+
+          // Wet streak lowers roughness slightly
+          if (stain > 0.14) roughVal -= stain * 85;
+
+          const idx = (y * size + x) * 4;
+          dImg.data[idx] = r;
+          dImg.data[idx + 1] = g;
+          dImg.data[idx + 2] = b;
+          dImg.data[idx + 3] = 255;
+
+          const bv = Math.max(0, Math.min(255, bumpVal));
+          bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = bv;
+          bImg.data[idx + 3] = 255;
+
+          const rv = Math.max(70, Math.min(255, roughVal));
+          rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+          rImg.data[idx + 3] = 255;
+        }
+      }
+
+      dCtx.putImageData(dImg, 0, 0);
+      bCtx.putImageData(bImg, 0, 0);
+      rCtx.putImageData(rImg, 0, 0);
+
+      // Chair rail trim stripe & hairline plaster cracks
+      dCtx.fillStyle = 'rgba(28, 30, 28, 0.65)';
+      dCtx.fillRect(0, Math.floor(size * 0.555), size, 7);
+      bCtx.fillStyle = '#e8e8e8';
+      bCtx.fillRect(0, Math.floor(size * 0.555), size, 7);
+
+      // Subtle dark hairline cracks
+      for (let c = 0; c < 10; c++) {
+        let cx = hash2D(c, 1.3) * size;
+        let cy = hash2D(c, 4.7) * size;
+        dCtx.strokeStyle = 'rgba(18, 19, 18, 0.52)';
+        dCtx.lineWidth = 1.1;
+        bCtx.strokeStyle = '#181818';
+        bCtx.lineWidth = 1.6;
+        dCtx.beginPath();
+        bCtx.beginPath();
+        dCtx.moveTo(cx, cy);
+        bCtx.moveTo(cx, cy);
+        for (let s = 0; s < 14; s++) {
+          cx += (hash2D(c * 19 + s, 2.1) - 0.5) * 18;
+          cy += hash2D(c * 19 + s, 8.9) * 15;
+          dCtx.lineTo(cx, cy);
+          bCtx.lineTo(cx, cy);
+        }
+        dCtx.stroke();
+        bCtx.stroke();
+      }
+
+      const map = new THREE.CanvasTexture(dC);
+      const bumpMap = new THREE.CanvasTexture(bC);
+      const roughnessMap = new THREE.CanvasTexture(rC);
+      map.colorSpace = THREE.SRGBColorSpace;
+      [map, bumpMap, roughnessMap].forEach((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 4;
+      });
+      return { map, bumpMap, roughnessMap };
+    }
+
+    function createHospitalFloorMaps() {
+      const size = 512;
+      const dC = makeCanvas(size, size);
+      const bC = makeCanvas(size, size);
+      const rC = makeCanvas(size, size);
+      const dCtx = dC.getContext('2d');
+      const bCtx = bC.getContext('2d');
+      const rCtx = rC.getContext('2d');
+
+      const dImg = dCtx.createImageData(size, size);
+      const bImg = bCtx.createImageData(size, size);
+      const rImg = rCtx.createImageData(size, size);
+
+      const tilePx = 64;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const tx = Math.floor(x / tilePx);
+          const ty = Math.floor(y / tilePx);
+          const lx = x % tilePx;
+          const ly = y % tilePx;
+          const isGrout = lx < 2 || ly < 2;
+
+          const tileVar = (hash2D(tx * 3.1, ty * 5.7) - 0.5) * 18;
+          const grime = fbm2D(x / 85, y / 85, 4);
+          const micro = fbm2D(x / 18, y / 18, 2);
+          const puddleMask = fbm2D(x / 150 + 3.2, y / 150 + 9.4, 3);
+          const isWet = puddleMask > 0.64;
+
+          let r = 64 + tileVar + (grime - 0.5) * 34 + (micro - 0.5) * 10;
+          let g = 66 + tileVar + (grime - 0.5) * 32 + (micro - 0.5) * 10;
+          let b = 61 + tileVar + (grime - 0.5) * 30 + (micro - 0.5) * 10;
+          let bv = 148 + (micro - 0.5) * 28;
+          let rv = 188 + (grime - 0.5) * 52;
+
+          if (isGrout) {
+            r *= 0.42;
+            g *= 0.42;
+            b *= 0.42;
+            bv = 45;
+            rv = 245;
+          }
+
+          // Damp stagnant water puddles reflect flashlight eerily
+          if (isWet && !isGrout) {
+            const wetStrength = Math.min(1, (puddleMask - 0.64) * 5.5);
+            r *= (1 - wetStrength * 0.34);
+            g *= (1 - wetStrength * 0.32);
+            b *= (1 - wetStrength * 0.30);
+            rv = rv * (1 - wetStrength) + 28 * wetStrength;
+            bv = bv * (1 - wetStrength) + 150 * wetStrength;
+          }
+
+          const idx = (y * size + x) * 4;
+          dImg.data[idx] = Math.max(10, Math.min(180, r));
+          dImg.data[idx + 1] = Math.max(10, Math.min(180, g));
+          dImg.data[idx + 2] = Math.max(10, Math.min(176, b));
+          dImg.data[idx + 3] = 255;
+
+          bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = Math.max(0, Math.min(255, bv));
+          bImg.data[idx + 3] = 255;
+
+          rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(18, Math.min(255, rv));
+          rImg.data[idx + 3] = 255;
+        }
+      }
+
+      dCtx.putImageData(dImg, 0, 0);
+      bCtx.putImageData(bImg, 0, 0);
+      rCtx.putImageData(rImg, 0, 0);
+
+      // Scuff marks and cracked tiles
+      for (let i = 0; i < 16; i++) {
+        const x1 = hash2D(i, 7.2) * size;
+        const y1 = hash2D(i, 2.9) * size;
+        dCtx.strokeStyle = 'rgba(18, 17, 16, 0.45)';
+        dCtx.lineWidth = 1.2;
+        dCtx.beginPath();
+        dCtx.moveTo(x1, y1);
+        dCtx.lineTo(x1 + (hash2D(i, 9.1) - 0.5) * 42, y1 + (hash2D(i, 4.4) - 0.5) * 42);
+        dCtx.stroke();
+      }
+
+      const map = new THREE.CanvasTexture(dC);
+      const bumpMap = new THREE.CanvasTexture(bC);
+      const roughnessMap = new THREE.CanvasTexture(rC);
+      map.colorSpace = THREE.SRGBColorSpace;
+      [map, bumpMap, roughnessMap].forEach((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 4;
+      });
+      return { map, bumpMap, roughnessMap };
+    }
+
+    function createCeilingMaps() {
+      const size = 256;
+      const dC = makeCanvas(size, size);
+      const bC = makeCanvas(size, size);
+      const dCtx = dC.getContext('2d');
+      const bCtx = bC.getContext('2d');
+
+      dCtx.fillStyle = '#333633';
+      dCtx.fillRect(0, 0, size, size);
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      const grid = 64;
+      for (let y = 0; y < size; y += grid) {
+        for (let x = 0; x < size; x += grid) {
+          const stain = hash2D(x * 0.1, y * 0.1);
+          const shade = Math.floor(44 + stain * 24);
+          dCtx.fillStyle = `rgb(${shade}, ${shade + 1}, ${shade - 2})`;
+          dCtx.fillRect(x + 2, y + 2, grid - 4, grid - 4);
+
+          if (stain > 0.66) {
+            const g = dCtx.createRadialGradient(x + 32, y + 32, 4, x + 32, y + 32, 34);
+            g.addColorStop(0, 'rgba(26, 22, 16, 0.62)');
+            g.addColorStop(1, 'rgba(26, 22, 16, 0.0)');
+            dCtx.fillStyle = g;
+            dCtx.fillRect(x, y, grid, grid);
+          }
+
+          bCtx.strokeStyle = '#222';
+          bCtx.lineWidth = 3;
+          bCtx.strokeRect(x, y, grid, grid);
+        }
+      }
+
+      const map = new THREE.CanvasTexture(dC);
+      const bumpMap = new THREE.CanvasTexture(bC);
+      map.colorSpace = THREE.SRGBColorSpace;
+      [map, bumpMap].forEach((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      });
+      return { map, bumpMap };
+    }
+
+    function createRustedMetalMaps() {
+      const size = 256;
+      const dC = makeCanvas(size, size);
+      const rC = makeCanvas(size, size);
+      const dCtx = dC.getContext('2d');
+      const rCtx = rC.getContext('2d');
+      const dImg = dCtx.createImageData(size, size);
+      const rImg = rCtx.createImageData(size, size);
+
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const n = fbm2D(x / 34, y / 34, 4);
+          const rust = Math.max(0, n - 0.48) * 2.1;
+          const base = 62 + (n - 0.5) * 28;
+          const r = Math.min(140, base + rust * 46);
+          const g = Math.min(125, base + rust * 12);
+          const b = Math.min(120, base - rust * 14);
+          const rough = 120 + rust * 125;
+
+          const idx = (y * size + x) * 4;
+          dImg.data[idx] = Math.max(16, r);
+          dImg.data[idx + 1] = Math.max(16, g);
+          dImg.data[idx + 2] = Math.max(14, b);
+          dImg.data[idx + 3] = 255;
+          rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.min(255, rough);
+          rImg.data[idx + 3] = 255;
+        }
+      }
+      dCtx.putImageData(dImg, 0, 0);
+      rCtx.putImageData(rImg, 0, 0);
+
+      const map = new THREE.CanvasTexture(dC);
+      const roughnessMap = new THREE.CanvasTexture(rC);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+      return { map, roughnessMap };
+    }
+
+    // COMPLETELY CLEAN Tactical LED Reflector Cookie (ZERO dirt spots or blotches)
+    function createCleanFlashlightCookie() {
+      const size = 512;
+      const c = makeCanvas(size, size);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, size, size);
+
+      const cx = size * 0.5;
+      const cy = size * 0.5;
+      const grad = ctx.createRadialGradient(cx, cy, size * 0.012, cx, cy, size * 0.49);
+      grad.addColorStop(0.00, 'rgba(255, 253, 246, 1.00)');
+      grad.addColorStop(0.13, 'rgba(248, 245, 236, 0.96)');
+      grad.addColorStop(0.26, 'rgba(196, 196, 188, 0.66)');
+      grad.addColorStop(0.45, 'rgba(116, 118, 114, 0.31)');
+      grad.addColorStop(0.69, 'rgba(66, 69, 67, 0.16)');
+      // Clean smooth outer optical reflector corona ring
+      grad.addColorStop(0.83, 'rgba(84, 87, 84, 0.21)');
+      grad.addColorStop(0.92, 'rgba(18, 20, 19, 0.04)');
+      grad.addColorStop(1.00, 'rgba(0, 0, 0, 0.00)');
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createBulletDecalTexture() {
+      const size = 128;
+      const c = makeCanvas(size, size);
+      const ctx = c.getContext('2d');
+      const cx = 64, cy = 64;
+
+      // Soot halo
+      const soot = ctx.createRadialGradient(cx, cy, 4, cx, cy, 50);
+      soot.addColorStop(0, 'rgba(8, 8, 8, 0.95)');
+      soot.addColorStop(0.26, 'rgba(24, 24, 22, 0.78)');
+      soot.addColorStop(0.55, 'rgba(56, 56, 52, 0.35)');
+      soot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = soot;
+      ctx.fillRect(0, 0, size, size);
+
+      // Chipped concrete rim
+      ctx.strokeStyle = 'rgba(128, 128, 120, 0.55)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i <= 14; i++) {
+        const ang = (i / 14) * Math.PI * 2;
+        const rad = 12 + hash2D(i, 3.1) * 7;
+        const px = cx + Math.cos(ang) * rad;
+        const py = cy + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      // Radial micro-cracks
+      ctx.strokeStyle = 'rgba(12, 12, 12, 0.75)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 7; i++) {
+        const ang = (i / 7) * Math.PI * 2 + hash2D(i, 9.2) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * 9, cy + Math.sin(ang) * 9);
+        ctx.lineTo(cx + Math.cos(ang) * (24 + hash2D(i, 5.4) * 26), cy + Math.sin(ang) * (24 + hash2D(i, 5.4) * 26));
+        ctx.stroke();
+      }
+
+      // Deep core hole
+      ctx.fillStyle = '#050505';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // Analog Horror Grotesque Pale Face Texture (Void eyes + elongated vertical gaping mouth)
+    function createMonsterFaceMaps() {
+      const size = 512;
+      const dC = makeCanvas(size, size);
+      const bC = makeCanvas(size, size);
+      const dCtx = dC.getContext('2d');
+      const bCtx = bC.getContext('2d');
+
+      // Base darkness around skull sides/back
+      dCtx.fillStyle = '#070708';
+      dCtx.fillRect(0, 0, size, size);
+      bCtx.fillStyle = '#707070';
+      bCtx.fillRect(0, 0, size, size);
+
+      const cx = size * 0.5;
+
+      // Gaunt pale face mask (high contrast monochrome/ashen)
+      const faceGrad = dCtx.createRadialGradient(cx, 195, 22, cx, 265, 195);
+      faceGrad.addColorStop(0.0, '#d8dad6');
+      faceGrad.addColorStop(0.35, '#a8aca7');
+      faceGrad.addColorStop(0.68, '#464947');
+      faceGrad.addColorStop(1.0, '#070708');
+
+      dCtx.save();
+      dCtx.fillStyle = faceGrad;
+      dCtx.beginPath();
+      dCtx.moveTo(cx - 108, 128);
+      dCtx.bezierCurveTo(cx - 122, 230, cx - 86, 370, cx - 58, 466);
+      dCtx.quadraticCurveTo(cx, 502, cx + 58, 466);
+      dCtx.bezierCurveTo(cx + 86, 370, cx + 122, 230, cx + 108, 128);
+      dCtx.quadraticCurveTo(cx, 60, cx - 108, 128);
+      dCtx.fill();
+      dCtx.restore();
+
+      // Sunken gaunt cheeks & prominent cheekbones
+      for (const side of [-1, 1]) {
+        const cheek = dCtx.createRadialGradient(cx + side * 66, 258, 6, cx + side * 66, 258, 56);
+        cheek.addColorStop(0, 'rgba(14, 15, 15, 0.78)');
+        cheek.addColorStop(1, 'rgba(14, 15, 15, 0.0)');
+        dCtx.fillStyle = cheek;
+        dCtx.fillRect(0, 0, size, size);
+
+        // Pale bony cheekbone highlight
+        const bone = dCtx.createRadialGradient(cx + side * 58, 212, 4, cx + side * 58, 212, 34);
+        bone.addColorStop(0, 'rgba(235, 238, 234, 0.62)');
+        bone.addColorStop(1, 'rgba(235, 238, 234, 0.0)');
+        dCtx.fillStyle = bone;
+        dCtx.fillRect(0, 0, size, size);
+
+        bCtx.fillStyle = '#c8c8c8';
+        bCtx.beginPath();
+        bCtx.ellipse(cx + side * 58, 212, 26, 15, side * 0.2, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+
+      // Narrow gaunt nose bridge & dark pinched nostrils
+      const noseGrad = dCtx.createLinearGradient(cx - 16, 165, cx + 16, 224);
+      noseGrad.addColorStop(0, 'rgba(24, 24, 24, 0.5)');
+      noseGrad.addColorStop(0.5, 'rgba(232, 235, 230, 0.85)');
+      noseGrad.addColorStop(1, 'rgba(20, 20, 20, 0.55)');
+      dCtx.fillStyle = noseGrad;
+      dCtx.beginPath();
+      dCtx.moveTo(cx - 8, 158);
+      dCtx.lineTo(cx + 8, 158);
+      dCtx.lineTo(cx + 15, 226);
+      dCtx.lineTo(cx - 15, 226);
+      dCtx.closePath();
+      dCtx.fill();
+
+      dCtx.fillStyle = '#050505';
+      dCtx.beginPath();
+      dCtx.ellipse(cx - 9, 228, 5, 3, -0.3, 0, Math.PI * 2);
+      dCtx.ellipse(cx + 9, 228, 5, 3, 0.3, 0, Math.PI * 2);
+      dCtx.fill();
+
+      // Deeply sunken pitch-black void eye sockets
+      for (const side of [-1, 1]) {
+        const ex = cx + side * 46;
+        const ey = 170;
+
+        // Soft bruised orbital shadow
+        const orbit = dCtx.createRadialGradient(ex, ey, 16, ex, ey, 40);
+        orbit.addColorStop(0, 'rgba(2, 2, 2, 0.98)');
+        orbit.addColorStop(0.65, 'rgba(16, 17, 17, 0.72)');
+        orbit.addColorStop(1, 'rgba(16, 17, 17, 0.0)');
+        dCtx.fillStyle = orbit;
+        dCtx.fillRect(ex - 44, ey - 44, 88, 88);
+
+        // Pitch-black eye void
+        dCtx.fillStyle = '#010101';
+        dCtx.beginPath();
+        dCtx.ellipse(ex, ey, 22, 25, side * -0.05, 0, Math.PI * 2);
+        dCtx.fill();
+
+        // Barely perceptible eerie sunken iris/pinprick depth inside the void
+        dCtx.strokeStyle = 'rgba(72, 74, 72, 0.25)';
+        dCtx.lineWidth = 1.5;
+        dCtx.beginPath();
+        dCtx.arc(ex + side * 1.5, ey + 1, 8, 0.2, Math.PI * 1.35);
+        dCtx.stroke();
+
+        dCtx.fillStyle = 'rgba(165, 168, 164, 0.38)';
+        dCtx.beginPath();
+        dCtx.arc(ex + side * 1.5, ey + 0.5, 1.8, 0, Math.PI * 2);
+        dCtx.fill();
+
+        bCtx.fillStyle = '#050505';
+        bCtx.beginPath();
+        bCtx.ellipse(ex, ey, 24, 26, 0, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+
+      // Unnaturally elongated vertical gaping black mouth stretching down the jaw
+      dCtx.save();
+      dCtx.fillStyle = '#010101';
+      dCtx.beginPath();
+      dCtx.moveTo(cx - 46, 268);
+      dCtx.bezierCurveTo(cx - 56, 336, cx - 50, 424, cx - 34, 466);
+      dCtx.quadraticCurveTo(cx, 488, cx + 34, 466);
+      dCtx.bezierCurveTo(cx + 50, 424, cx + 56, 336, cx + 46, 268);
+      dCtx.quadraticCurveTo(cx, 250, cx - 46, 268);
+      dCtx.fill();
+
+      // Stretched sinew & ragged upper teeth silhouette along upper gumline
+      dCtx.strokeStyle = 'rgba(154, 156, 150, 0.48)';
+      for (let t = -4; t <= 4; t++) {
+        const tx = cx + t * 9.5;
+        const len = 14 + hash2D(t + 10, 4.1) * 14;
+        dCtx.lineWidth = 2.6;
+        dCtx.beginPath();
+        dCtx.moveTo(tx, 260);
+        dCtx.lineTo(tx + (hash2D(t + 10, 8.2) - 0.5) * 3, 260 + len);
+        dCtx.stroke();
+      }
+
+      // Vertical stretched dark strands inside the gaping void
+      dCtx.strokeStyle = 'rgba(84, 86, 82, 0.24)';
+      dCtx.lineWidth = 1.4;
+      for (let s = -3; s <= 3; s++) {
+        const sx = cx + s * 11;
+        dCtx.beginPath();
+        dCtx.moveTo(sx, 275);
+        dCtx.quadraticCurveTo(sx + (s % 2 === 0 ? 4 : -4), 368, sx, 462);
+        dCtx.stroke();
+      }
+      dCtx.restore();
+
+      bCtx.fillStyle = '#020202';
+      bCtx.beginPath();
+      bCtx.ellipse(cx, 370, 46, 108, 0, 0, Math.PI * 2);
+      bCtx.fill();
+
+      // Subtle mottled skin grain
+      const img = dCtx.getImageData(0, 0, size, size);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const px = (i / 4) % size;
+        const py = Math.floor((i / 4) / size);
+        const grain = (hash2D(px * 0.7, py * 0.7) - 0.5) * 16;
+        img.data[i] = Math.max(0, Math.min(255, img.data[i] + grain));
+        img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + grain));
+        img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + grain));
+      }
+      dCtx.putImageData(img, 0, 0);
+
+      const map = new THREE.CanvasTexture(dC);
+      const bumpMap = new THREE.CanvasTexture(bC);
+      map.colorSpace = THREE.SRGBColorSpace;
+      return { map, bumpMap };
+    }
+
+    // =========================================================================
+    // 2. DUAL POST-PROCESSING SHADER (MODE A: MODERN BODYCAM / MODE B: VHS)
+    // =========================================================================
+    const DualCamShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uResolution: { value: new THREE.Vector2(1280, 720) },
+        uTime: { value: 0 },
+        uVhsMix: { value: 0 },
+        uGlitch: { value: 0 },
+        uDamage: { value: 0 },
+        uFlash: { value: 0 },
+        uExposure: { value: 1.18 }
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uResolution;
+        uniform float uTime;
+        uniform float uVhsMix;
+        uniform float uGlitch;
+        uniform float uDamage;
+        uniform float uFlash;
+        uniform float uExposure;
+        varying vec2 vUv;
+
+        float rand(vec2 co) {
+          return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        }
+
+        vec3 acesFilm(vec3 x) {
+          float a = 2.51;
+          float b = 0.03;
+          float c = 2.43;
+          float d = 0.59;
+          float e = 0.14;
+          return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 texel = 1.0 / max(uResolution, vec2(1.0));
+
+          // 1. Wide-Angle Optical Barrel Distortion (84 deg bodycam lens)
+          vec2 centered = vUv * 2.0 - 1.0;
+          float r2 = dot(centered, centered);
+          float k1 = mix(0.115, 0.085, uVhsMix);
+          float k2 = mix(0.022, 0.014, uVhsMix);
+          vec2 warped = centered * (1.0 + k1 * r2 + k2 * r2 * r2);
+          vec2 uv = warped * 0.470 + 0.5;
+
+          if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+          }
+
+          // 2. Mode B (Analog VHS): Subtle Horizontal Tape Jitter & Tracking Band
+          if (uVhsMix > 0.01) {
+            float lineId = floor(uv.y * 270.0);
+            float lineJitter = (rand(vec2(lineId, floor(uTime * 30.0))) - 0.5) * 0.0020 * uVhsMix;
+            float trackWave = smoothstep(0.93, 1.0, sin(uv.y * 6.2831 - uTime * 1.9));
+            float trackStatic = (rand(vec2(floor(uv.y * 130.0), floor(uTime * 24.0))) - 0.5) * 0.026 * trackWave * uVhsMix;
+            uv.x = clamp(uv.x + lineJitter + trackStatic, 0.001, 0.999);
+          }
+
+          // 3. Dynamic Monster Proximity / Damage Interference
+          float interference = uGlitch + uDamage * 0.72;
+          if (interference > 0.015) {
+            float bands = mix(42.0, 110.0, uVhsMix);
+            float bandId = floor(uv.y * bands + uTime * 8.5);
+            float tearChance = step(1.0 - interference * 0.35, rand(vec2(bandId, floor(uTime * 19.0))));
+            float tearMag = mix(0.052, 0.088, uVhsMix);
+            float tearShift = (rand(vec2(bandId * 1.7, floor(uTime * 25.0))) - 0.5) * tearMag * interference * tearChance;
+            uv.x = clamp(uv.x + tearShift, 0.001, 0.999);
+          }
+
+          // 4. Edge-Only Radial Chromatic Aberration (strictly 0 at screen center)
+          float edgeMask = smoothstep(0.18, 1.38, r2);
+          float caAmount = edgeMask * (0.0030 + uVhsMix * 0.0022) + interference * (0.004 + edgeMask * 0.007) + uFlash * 0.0038;
+          vec2 caOffset = normalize(centered + vec2(0.00001)) * caAmount;
+
+          float cr = texture2D(tDiffuse, clamp(uv + caOffset, 0.001, 0.999)).r;
+          float cg = texture2D(tDiffuse, uv).g;
+          float cb = texture2D(tDiffuse, clamp(uv - caOffset, 0.001, 0.999)).b;
+          vec3 col = vec3(cr, cg, cb);
+
+          // Mode A: Crisp Tactical Bodycam Digital Sharpening
+          if (uVhsMix < 0.99) {
+            vec3 upC = texture2D(tDiffuse, clamp(uv + vec2(0.0, texel.y), 0.001, 0.999)).rgb;
+            vec3 dnC = texture2D(tDiffuse, clamp(uv - vec2(0.0, texel.y), 0.001, 0.999)).rgb;
+            vec3 ltC = texture2D(tDiffuse, clamp(uv - vec2(texel.x, 0.0), 0.001, 0.999)).rgb;
+            vec3 rtC = texture2D(tDiffuse, clamp(uv + vec2(texel.x, 0.0), 0.001, 0.999)).rgb;
+            vec3 blur = (upC + dnC + ltC + rtC) * 0.25;
+            col += (col - blur) * (0.34 * (1.0 - uVhsMix));
+          }
+
+          // Mode B: Mild Analog VHS Horizontal Chroma Bleed
+          if (uVhsMix > 0.01) {
+            vec3 c1 = texture2D(tDiffuse, clamp(uv - vec2(texel.x * 4.0, 0.0), 0.001, 0.999)).rgb;
+            vec3 c2 = texture2D(tDiffuse, clamp(uv - vec2(texel.x * 8.0, 0.0), 0.001, 0.999)).rgb;
+            vec3 c3 = texture2D(tDiffuse, clamp(uv + vec2(texel.x * 3.0, 0.0), 0.001, 0.999)).rgb;
+            vec3 smear = (col + c1 + c2 + c3) * 0.25;
+            float lOrig = dot(col, vec3(0.299, 0.587, 0.114));
+            float lSmear = dot(smear, vec3(0.299, 0.587, 0.114));
+            vec3 bled = vec3(lOrig) + (smear - vec3(lSmear)) * 1.15;
+            col = mix(col, bled, uVhsMix * 0.76);
+          }
+
+          // 5. Exposure + Narrow-Dynamic-Range Bodycam Highlight Overexposure / Clipping Bloom
+          col *= (uExposure + uFlash * 0.52);
+          float preLuma = dot(col, vec3(0.299, 0.587, 0.114));
+          // Slight soft halo sample for bright overexposed regions
+          vec3 bloomSample = (
+            texture2D(tDiffuse, clamp(uv + vec2(texel.x * 3.0, texel.y * 3.0), 0.001, 0.999)).rgb +
+            texture2D(tDiffuse, clamp(uv - vec2(texel.x * 3.0, texel.y * 3.0), 0.001, 0.999)).rgb +
+            texture2D(tDiffuse, clamp(uv + vec2(-texel.x * 3.0, texel.y * 3.0), 0.001, 0.999)).rgb +
+            texture2D(tDiffuse, clamp(uv + vec2(texel.x * 3.0, -texel.y * 3.0), 0.001, 0.999)).rgb
+          ) * 0.25 * (uExposure + uFlash * 0.52);
+          float bloomLuma = dot(bloomSample, vec3(0.299, 0.587, 0.114));
+          float overClip = smoothstep(0.78, 1.75, max(preLuma, bloomLuma)) * mix(0.32, 0.14, uVhsMix);
+
+          col = acesFilm(col) + vec3(overClip * 0.96, overClip * 0.98, overClip);
+          col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+
+          // 6. Realistic Ultra-Desaturated Palette + Mode Tint
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          float sat = mix(0.56, 0.46, uVhsMix) * (1.0 - uDamage * 0.45);
+          col = mix(vec3(luma), col, sat);
+          vec3 tintA = vec3(0.96, 0.98, 0.96);
+          vec3 tintB = vec3(0.90, 1.02, 0.94);
+          col *= mix(tintA, tintB, uVhsMix);
+
+          // 7. Luminance-Masked High-ISO CMOS Sensor Noise (clean on lit walls, noisy in shadows)
+          float noise = rand(vUv * vec2(880.0, 495.0) + fract(uTime * 39.7)) - 0.5;
+          float shadowMask = pow(1.0 - clamp(luma * 2.5, 0.0, 1.0), 1.5);
+          float grainA = noise * (0.068 * shadowMask + interference * 0.14);
+          float grainB = noise * (0.040 + shadowMask * 0.036 + interference * 0.17);
+          col += mix(grainA, grainB, uVhsMix);
+
+          // Mode B: Fine Analog Scanlines
+          if (uVhsMix > 0.01) {
+            float scan = sin(uv.y * uResolution.y * 1.45) * 0.022 * uVhsMix;
+            col -= scan;
+          }
+
+          // 8. Optical Lens Vignette + Damage Tightening
+          float vigStart = mix(0.54, 0.30, uDamage);
+          float vig = 1.0 - smoothstep(vigStart, 1.48, r2);
+          col *= mix(0.28, 1.0, vig);
+
+          if (uDamage > 0.01) {
+            float dmgBorder = smoothstep(0.32, 1.32, r2) * uDamage;
+            col = mix(col, vec3(0.14, 0.012, 0.012), dmgBorder * 0.72);
+          }
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `
+    };
+
+    // =========================================================================
+    // 3. PURE WEB AUDIO API 3D SPATIAL SOUND ENGINE (ZERO EXTERNAL FILES)
+    // =========================================================================
+    class AudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.master = null;
+        this.reverb = null;
+        this.noiseBuffer = null;
+        this.initialized = false;
+
+        // Continuous nodes
+        this.humOsc = null;
+        this.humGain = null;
+        this.humPanner = null;
+
+        this.monsterDrone = null;
+        this.monsterDroneGain = null;
+        this.monsterPanner = null;
+
+        this.staticSource = null;
+        this.staticGain = null;
+
+        this.breathTimer = 0;
+        this.jointCrackTimer = 0;
+      }
+
+      init(fluorescentPos) {
+        if (this.initialized) {
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AC();
+          this.master = this.ctx.createGain();
+          this.master.gain.value = 0.85;
+          this.master.connect(this.ctx.destination);
+
+          // Pre-generate 2-second white noise buffer
+          const sr = this.ctx.sampleRate;
+          this.noiseBuffer = this.ctx.createBuffer(1, sr * 2, sr);
+          const data = this.noiseBuffer.getChannelData(0);
+          for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+          // Procedural Cold Concrete Corridor Convolution Reverb
+          const irLen = Math.floor(sr * 1.45);
+          const irBuf = this.ctx.createBuffer(2, irLen, sr);
+          for (let ch = 0; ch < 2; ch++) {
+            const chData = irBuf.getChannelData(ch);
+            for (let i = 0; i < irLen; i++) {
+              const t = i / irLen;
+              const decay = Math.pow(1 - t, 3.2);
+              chData[i] = (Math.random() * 2 - 1) * decay * 0.55;
+            }
+          }
+          this.reverb = this.ctx.createConvolver();
+          this.reverb.buffer = irBuf;
+          const revGain = this.ctx.createGain();
+          revGain.gain.value = 0.42;
+          this.reverb.connect(revGain);
+          revGain.connect(this.master);
+
+          // Ambient Oppressive Sub-Room Tone
+          const ambSrc = this.ctx.createBufferSource();
+          ambSrc.buffer = this.noiseBuffer;
+          ambSrc.loop = true;
+          const ambFilt = this.ctx.createBiquadFilter();
+          ambFilt.type = 'lowpass';
+          ambFilt.frequency.value = 115;
+          const ambGain = this.ctx.createGain();
+          ambGain.gain.value = 0.085;
+          ambSrc.connect(ambFilt);
+          ambFilt.connect(ambGain);
+          ambGain.connect(this.master);
+          ambSrc.start();
+
+          // 3D Positional Fluorescent Fixture 60/120Hz Electrical Hum
+          this.humOsc = this.ctx.createOscillator();
+          this.humOsc.type = 'sawtooth';
+          this.humOsc.frequency.value = 120;
+          const humFilt = this.ctx.createBiquadFilter();
+          humFilt.type = 'bandpass';
+          humFilt.frequency.value = 240;
+          humFilt.Q.value = 3.0;
+          this.humGain = this.ctx.createGain();
+          this.humGain.gain.value = 0.05;
+          this.humPanner = this.makePanner(fluorescentPos);
+          this.humOsc.connect(humFilt);
+          humFilt.connect(this.humGain);
+          this.humGain.connect(this.humPanner);
+          this.humPanner.connect(this.master);
+          this.humOsc.start();
+
+          // 3D Positional Monster Sub-Guttural Presence Drone
+          this.monsterDrone = this.ctx.createOscillator();
+          this.monsterDrone.type = 'sawtooth';
+          this.monsterDrone.frequency.value = 46;
+          const mFilt = this.ctx.createBiquadFilter();
+          mFilt.type = 'lowpass';
+          mFilt.frequency.value = 140;
+          this.monsterDroneGain = this.ctx.createGain();
+          this.monsterDroneGain.gain.value = 0.0;
+          this.monsterPanner = this.makePanner(new THREE.Vector3(0, 1.5, -10));
+          this.monsterDrone.connect(mFilt);
+          mFilt.connect(this.monsterDroneGain);
+          this.monsterDroneGain.connect(this.monsterPanner);
+          this.monsterPanner.connect(this.master);
+          this.monsterDrone.start();
+
+          // Bodycam RF Static Interference Channel
+          this.staticSource = this.ctx.createBufferSource();
+          this.staticSource.buffer = this.noiseBuffer;
+          this.staticSource.loop = true;
+          const stFilt = this.ctx.createBiquadFilter();
+          stFilt.type = 'bandpass';
+          stFilt.frequency.value = 2600;
+          stFilt.Q.value = 1.4;
+          this.staticGain = this.ctx.createGain();
+          this.staticGain.gain.value = 0.0;
+          this.staticSource.connect(stFilt);
+          stFilt.connect(this.staticGain);
+          this.staticGain.connect(this.master);
+          this.staticSource.start();
+
+          this.initialized = true;
+        } catch (err) {
+          console.warn('Audio init error:', err);
+        }
+      }
+
+      makePanner(pos) {
+        const p = this.ctx.createPanner();
+        p.panningModel = 'HRTF';
+        p.distanceModel = 'inverse';
+        p.refDistance = 1.6;
+        p.maxDistance = 26;
+        p.rolloffFactor = 1.35;
+        p.positionX.value = pos.x;
+        p.positionY.value = pos.y;
+        p.positionZ.value = pos.z;
+        return p;
+      }
+
+      updateListener(pos, fwd, up) {
+        if (!this.initialized || !this.ctx) return;
+        const l = this.ctx.listener;
+        const t = this.ctx.currentTime;
+        if (l.positionX) {
+          l.positionX.setTargetAtTime(pos.x, t, 0.02);
+          l.positionY.setTargetAtTime(pos.y, t, 0.02);
+          l.positionZ.setTargetAtTime(pos.z, t, 0.02);
+          l.forwardX.setTargetAtTime(fwd.x, t, 0.02);
+          l.forwardY.setTargetAtTime(fwd.y, t, 0.02);
+          l.forwardZ.setTargetAtTime(fwd.z, t, 0.02);
+          l.upX.setTargetAtTime(up.x, t, 0.02);
+          l.upY.setTargetAtTime(up.y, t, 0.02);
+          l.upZ.setTargetAtTime(up.z, t, 0.02);
+        }
+      }
+
+      updateContinuous(dt, monsterPos, proximity, glitch, flickerVal, fluorescentAlive, isSprinting) {
+        if (!this.initialized || !this.ctx) return;
+        const t = this.ctx.currentTime;
+
+        // Fluorescent electrical hum
+        const humTarget = fluorescentAlive ? (0.015 + flickerVal * 0.055) : 0.0;
+        this.humGain.gain.setTargetAtTime(humTarget, t, 0.03);
+
+        // Monster 3D position & low dread hum
+        this.monsterPanner.positionX.setTargetAtTime(monsterPos.x, t, 0.04);
+        this.monsterPanner.positionY.setTargetAtTime(monsterPos.y + 1.5, t, 0.04);
+        this.monsterPanner.positionZ.setTargetAtTime(monsterPos.z, t, 0.04);
+        this.monsterDroneGain.gain.setTargetAtTime(proximity * 0.16, t, 0.08);
+        this.monsterDrone.frequency.setTargetAtTime(42 + proximity * 18 + Math.sin(t * 7.3) * 3, t, 0.06);
+
+        // RF Static Crackling when monster is near or illuminated
+        const stLevel = glitch > 0.04 ? Math.min(0.24, glitch * 0.28) : 0.0;
+        this.staticGain.gain.setTargetAtTime(stLevel, t, 0.03);
+
+        // Subtle player breathing (heavier under sprint or proximity)
+        const stress = Math.min(1, proximity * 1.15 + (isSprinting ? 0.55 : 0));
+        this.breathTimer -= dt * (1.0 + stress * 1.15);
+        if (this.breathTimer <= 0) {
+          this.breathTimer = 2.6 - stress * 0.9;
+          this.playBreath(0.018 + stress * 0.045);
+        }
+
+        // Monster wet joint-cracking & bone scraping in darkness
+        this.jointCrackTimer -= dt;
+        if (this.jointCrackTimer <= 0 && proximity > 0.08) {
+          this.jointCrackTimer = 1.2 + Math.random() * 2.4 - proximity * 0.7;
+          this.playMonsterJointCrack(monsterPos);
+        }
+      }
+
+      playBreath(vol) {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(520, t);
+        filt.frequency.linearRampToValueAtTime(360, t + 0.65);
+        filt.Q.value = 1.6;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.18);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+        src.connect(filt);
+        filt.connect(g);
+        g.connect(this.master);
+        src.start(t);
+        src.stop(t + 0.8);
+      }
+
+      playGunshot() {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+
+        // Sharp transient supersonic crack
+        const crack = this.ctx.createBufferSource();
+        crack.buffer = this.noiseBuffer;
+        const cFilt = this.ctx.createBiquadFilter();
+        cFilt.type = 'bandpass';
+        cFilt.frequency.setValueAtTime(1650, t);
+        cFilt.frequency.exponentialRampToValueAtTime(320, t + 0.14);
+        cFilt.Q.value = 0.75;
+        const cGain = this.ctx.createGain();
+        cGain.gain.setValueAtTime(1.15, t);
+        cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+        crack.connect(cFilt);
+        cFilt.connect(cGain);
+        cGain.connect(this.master);
+        cGain.connect(this.reverb);
+        crack.start(t);
+        crack.stop(t + 0.22);
+
+        // Heavy chest-thumping sub punch
+        const sub = this.ctx.createOscillator();
+        sub.type = 'triangle';
+        sub.frequency.setValueAtTime(165, t);
+        sub.frequency.exponentialRampToValueAtTime(36, t + 0.13);
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(0.95, t);
+        sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        sub.connect(sGain);
+        sGain.connect(this.master);
+        sGain.connect(this.reverb);
+        sub.start(t);
+        sub.stop(t + 0.18);
+
+        // Mechanical slide clack
+        const slide = this.ctx.createOscillator();
+        slide.type = 'square';
+        slide.frequency.setValueAtTime(2400, t + 0.025);
+        slide.frequency.exponentialRampToValueAtTime(900, t + 0.06);
+        const slGain = this.ctx.createGain();
+        slGain.gain.setValueAtTime(0.08, t + 0.025);
+        slGain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+        slide.connect(slGain);
+        slGain.connect(this.master);
+        slide.start(t + 0.025);
+        slide.stop(t + 0.075);
+      }
+
+      playClick(freq = 1700, vol = 0.14) {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.42, t + 0.028);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.032);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(t);
+        osc.stop(t + 0.04);
+      }
+
+      playReloadStage(stage) {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        if (stage === 'out') {
+          this.playClick(950, 0.16);
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const f = this.ctx.createBiquadFilter();
+          f.type = 'bandpass';
+          f.frequency.setValueAtTime(1400, t);
+          f.frequency.linearRampToValueAtTime(650, t + 0.14);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.11, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+          src.connect(f); f.connect(g); g.connect(this.master);
+          src.start(t); src.stop(t + 0.16);
+        } else if (stage === 'in') {
+          this.playClick(620, 0.22);
+          setTimeout(() => this.playClick(1380, 0.18), 55);
+        } else if (stage === 'rack') {
+          this.playClick(1600, 0.18);
+          setTimeout(() => this.playClick(2150, 0.22), 125);
+        }
+      }
+
+      playShellClink(pos, intensity = 1) {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        const p = this.makePanner(pos);
+        const f1 = 4200 + Math.random() * 1400;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f1, t);
+        osc.frequency.exponentialRampToValueAtTime(f1 * 0.92, t + 0.05);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.065 * intensity, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+        osc.connect(g);
+        g.connect(p);
+        p.connect(this.master);
+        p.connect(this.reverb);
+        osc.start(t);
+        osc.stop(t + 0.06);
+      }
+
+      playImpact(type, pos) {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        const p = this.makePanner(pos);
+        p.connect(this.master);
+        p.connect(this.reverb);
+
+        if (type === 'glass') {
+          // Shattering glass burst + cascading tinkles
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 2800;
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.55, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+          src.connect(hp); hp.connect(g); g.connect(p);
+          src.start(t); src.stop(t + 0.36);
+
+          for (let i = 0; i < 6; i++) {
+            const delay = i * 0.032 + Math.random() * 0.03;
+            const osc = this.ctx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.value = 3200 + Math.random() * 4400;
+            const og = this.ctx.createGain();
+            og.gain.setValueAtTime(0.09, t + delay);
+            og.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.09);
+            osc.connect(og); og.connect(p);
+            osc.start(t + delay); osc.stop(t + delay + 0.1);
+          }
+        } else if (type === 'metal') {
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(1450 + Math.random() * 650, t);
+          osc.frequency.exponentialRampToValueAtTime(520, t + 0.24);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.32, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+          osc.connect(g); g.connect(p);
+          osc.start(t); osc.stop(t + 0.28);
+        } else if (type === 'flesh') {
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const lp = this.ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(720, t);
+          lp.frequency.exponentialRampToValueAtTime(140, t + 0.16);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.62, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+          src.connect(lp); lp.connect(g); g.connect(p);
+          src.start(t); src.stop(t + 0.2);
+
+          // Distorted monster recoil rasp
+          const rasp = this.ctx.createOscillator();
+          rasp.type = 'sawtooth';
+          rasp.frequency.setValueAtTime(115, t);
+          rasp.frequency.exponentialRampToValueAtTime(52, t + 0.26);
+          const rg = this.ctx.createGain();
+          rg.gain.setValueAtTime(0.24, t);
+          rg.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+          rasp.connect(rg); rg.connect(p);
+          rasp.start(t); rasp.stop(t + 0.3);
+        } else {
+          // Concrete / stone thud + crumbling dust
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(920, t);
+          bp.frequency.exponentialRampToValueAtTime(220, t + 0.14);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.45, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+          src.connect(bp); bp.connect(g); g.connect(p);
+          src.start(t); src.stop(t + 0.19);
+        }
+      }
+
+      playFootstep(isSprint) {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(isSprint ? 440 : 280, t);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(isSprint ? 0.22 : 0.11, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+        src.connect(lp); lp.connect(g); g.connect(this.master);
+        g.connect(this.reverb);
+        src.start(t); src.stop(t + 0.11);
+      }
+
+      playMonsterJointCrack(pos) {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        const p = this.makePanner(pos);
+        p.connect(this.master);
+        p.connect(this.reverb);
+
+        // Two quick wet brittle bone cracks
+        for (let i = 0; i < 2; i++) {
+          const dt = i * (0.045 + Math.random() * 0.06);
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 1100 + Math.random() * 1400;
+          bp.Q.value = 4.5;
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.24, t + dt);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.042);
+          src.connect(bp); bp.connect(g); g.connect(p);
+          src.start(t + dt); src.stop(t + dt + 0.05);
+        }
+      }
+
+      playMonsterLunge(pos) {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        const p = this.makePanner(pos);
+        p.connect(this.master);
+        p.connect(this.reverb);
+
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(92, t);
+        osc.frequency.linearRampToValueAtTime(210, t + 0.16);
+        osc.frequency.exponentialRampToValueAtTime(48, t + 0.55);
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.value = 420;
+        filt.Q.value = 2.0;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.38, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
+        osc.connect(filt); filt.connect(g); g.connect(p);
+        osc.start(t); osc.stop(t + 0.6);
+      }
+
+      playPlayerHit() {
+        if (!this.initialized) return;
+        const t = this.ctx.currentTime;
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(115, t);
+        sub.frequency.exponentialRampToValueAtTime(28, t + 0.25);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.85, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        sub.connect(g); g.connect(this.master);
+        sub.start(t); sub.stop(t + 0.3);
+      }
+    }
+
+    // =========================================================================
+    // 4. OBJECT-POOLED INSTANCED DESTRUCTION & IMPACT SYSTEM
+    // =========================================================================
+    class DestructionSystem {
+      constructor(scene) {
+        this.scene = scene;
+
+        // 1) Bullet Hole Decals Pool (80 quads)
+        this.maxDecals = 80;
+        this.decalIdx = 0;
+        const decalMat = new THREE.MeshStandardMaterial({
+          map: createBulletDecalTexture(),
+          transparent: true,
+          roughness: 0.95,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2
+        });
+        this.decalMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 0.16), decalMat, this.maxDecals);
+        this.decalMesh.count = 0;
+        this.decalMesh.castShadow = false;
+        this.decalMesh.receiveShadow = true;
+        this.decalMesh.frustumCulled = false;
+        scene.add(this.decalMesh);
+
+        // 2) Ejected Brass Casings Pool (40)
+        this.maxCasings = 40;
+        this.casings = [];
+        const casingGeo = new THREE.CylinderGeometry(0.0048, 0.0048, 0.02, 6);
+        const casingMat = new THREE.MeshStandardMaterial({ color: 0x9e8444, metalness: 0.88, roughness: 0.28 });
+        this.casingMesh = new THREE.InstancedMesh(casingGeo, casingMat, this.maxCasings);
+        this.casingMesh.castShadow = false;
+        this.casingMesh.receiveShadow = false;
+        this.casingMesh.frustumCulled = false;
+        for (let i = 0; i < this.maxCasings; i++) {
+          this.casings.push({
+            active: false,
+            pos: new THREE.Vector3(0, -100, 0),
+            vel: new THREE.Vector3(),
+            rot: new THREE.Euler(),
+            rotVel: new THREE.Vector3(),
+            bounces: 0,
+            life: 0
+          });
+          _m1.makeTranslation(0, -100, 0);
+          this.casingMesh.setMatrixAt(i, _m1);
+        }
+        this.casingMesh.instanceMatrix.needsUpdate = true;
+        scene.add(this.casingMesh);
+
+        // 3) Concrete / Ash / Wood / Metal Debris Chunks Pool (180)
+        this.maxDebris = 180;
+        this.debris = [];
+        const debGeo = new THREE.DodecahedronGeometry(0.028, 0);
+        const debMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.05 });
+        this.debrisMesh = new THREE.InstancedMesh(debGeo, debMat, this.maxDebris);
+        this.debrisMesh.castShadow = false;
+        this.debrisMesh.receiveShadow = false;
+        this.debrisMesh.frustumCulled = false;
+        for (let i = 0; i < this.maxDebris; i++) {
+          this.debris.push({
+            active: false,
+            pos: new THREE.Vector3(0, -100, 0),
+            vel: new THREE.Vector3(),
+            rot: new THREE.Euler(),
+            rotVel: new THREE.Vector3(),
+            scale: 1,
+            life: 0
+          });
+          _m1.makeTranslation(0, -100, 0);
+          this.debrisMesh.setMatrixAt(i, _m1);
+          this.debrisMesh.setColorAt(i, _c1.setHex(0x666864));
+        }
+        this.debrisMesh.instanceMatrix.needsUpdate = true;
+        if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
+        scene.add(this.debrisMesh);
+
+        // 4) Glass Shards Pool (180 flat shards)
+        this.maxShards = 180;
+        this.shards = [];
+        const shardGeo = new THREE.ConeGeometry(0.048, 0.09, 3);
+        shardGeo.scale(1.0, 1.0, 0.14);
+        const shardMat = new THREE.MeshStandardMaterial({
+          color: 0xaab4ad,
+          roughness: 0.12,
+          metalness: 0.25,
+          transparent: true,
+          opacity: 0.72
+        });
+        this.shardMesh = new THREE.InstancedMesh(shardGeo, shardMat, this.maxShards);
+        this.shardMesh.castShadow = false;
+        this.shardMesh.receiveShadow = false;
+        this.shardMesh.frustumCulled = false;
+        for (let i = 0; i < this.maxShards; i++) {
+          this.shards.push({
+            active: false,
+            pos: new THREE.Vector3(0, -100, 0),
+            vel: new THREE.Vector3(),
+            rot: new THREE.Euler(),
+            rotVel: new THREE.Vector3(),
+            scale: 1,
+            life: 0
+          });
+          _m1.makeTranslation(0, -100, 0);
+          this.shardMesh.setMatrixAt(i, _m1);
+        }
+        this.shardMesh.instanceMatrix.needsUpdate = true;
+        scene.add(this.shardMesh);
+
+        // 5) Sparks Pool (72 warm tungsten-orange sparks on metal/electronics)
+        this.maxSparks = 72;
+        this.sparks = [];
+        const sparkGeo = new THREE.BoxGeometry(0.008, 0.008, 0.09);
+        const sparkMat = new THREE.MeshBasicMaterial({ color: 0xe6b472 });
+        this.sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, this.maxSparks);
+        this.sparkMesh.castShadow = false;
+        this.sparkMesh.frustumCulled = false;
+        for (let i = 0; i < this.maxSparks; i++) {
+          this.sparks.push({ active: false, pos: new THREE.Vector3(0, -100, 0), vel: new THREE.Vector3(), life: 0, maxLife: 0.25 });
+          _m1.makeTranslation(0, -100, 0);
+          this.sparkMesh.setMatrixAt(i, _m1);
+        }
+        this.sparkMesh.instanceMatrix.needsUpdate = true;
+        scene.add(this.sparkMesh);
+
+        // 6) Smoke / Dust / Dark Ichor Puff Pool (100)
+        this.maxPuffs = 100;
+        this.puffs = [];
+        const puffCanvas = makeCanvas(64, 64);
+        const pCtx = puffCanvas.getContext('2d');
+        const pg = pCtx.createRadialGradient(32, 32, 2, 32, 32, 31);
+        pg.addColorStop(0, 'rgba(185, 188, 180, 0.65)');
+        pg.addColorStop(0.5, 'rgba(120, 122, 116, 0.28)');
+        pg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        pCtx.fillStyle = pg;
+        pCtx.fillRect(0, 0, 64, 64);
+        const puffTex = new THREE.CanvasTexture(puffCanvas);
+        const puffMat = new THREE.MeshBasicMaterial({
+          map: puffTex,
+          transparent: true,
+          opacity: 0.52,
+          depthWrite: false
+        });
+        this.puffMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.28, 0.28), puffMat, this.maxPuffs);
+        this.puffMesh.castShadow = false;
+        this.puffMesh.frustumCulled = false;
+        for (let i = 0; i < this.maxPuffs; i++) {
+          this.puffs.push({
+            active: false,
+            pos: new THREE.Vector3(0, -100, 0),
+            vel: new THREE.Vector3(),
+            age: 0,
+            maxAge: 0.6,
+            startScale: 0.4,
+            endScale: 2.2
+          });
+          _m1.makeTranslation(0, -100, 0);
+          this.puffMesh.setMatrixAt(i, _m1);
+          this.puffMesh.setColorAt(i, _c1.setHex(0x888a84));
+        }
+        this.puffMesh.instanceMatrix.needsUpdate = true;
+        if (this.puffMesh.instanceColor) this.puffMesh.instanceColor.needsUpdate = true;
+        scene.add(this.puffMesh);
+
+        this.casingCursor = 0;
+        this.debrisCursor = 0;
+        this.shardCursor = 0;
+        this.sparkCursor = 0;
+        this.puffCursor = 0;
+      }
+
+      spawnDecal(point, normal) {
+        const i = this.decalIdx % this.maxDecals;
+        this.decalIdx++;
+        if (this.decalMesh.count < this.maxDecals) this.decalMesh.count++;
+
+        _v1.copy(point).addScaledVector(normal, 0.008);
+        _q1.setFromUnitVectors(_v2.set(0, 0, 1), normal);
+        _q2.setFromAxisAngle(_v2.set(0, 0, 1), Math.random() * Math.PI * 2);
+        _q1.multiply(_q2);
+        const sc = 0.72 + Math.random() * 0.55;
+        _s1.set(sc, sc, sc);
+        _m1.compose(_v1, _q1, _s1);
+        this.decalMesh.setMatrixAt(i, _m1);
+        this.decalMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      spawnCasing(pos, rightDir, upDir, fwdDir) {
+        const c = this.casings[this.casingCursor];
+        this.casingCursor = (this.casingCursor + 1) % this.maxCasings;
+        c.active = true;
+        c.pos.copy(pos);
+        c.vel.copy(rightDir).multiplyScalar(1.35 + Math.random() * 0.5)
+          .addScaledVector(upDir, 0.85 + Math.random() * 0.35)
+          .addScaledVector(fwdDir, -0.35 + Math.random() * 0.25);
+        c.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        c.rotVel.set(16 + Math.random() * 14, 12 + Math.random() * 12, 18 + Math.random() * 14);
+        c.bounces = 0;
+        c.life = 9.0;
+      }
+
+      spawnDebris(pos, normal, count, colorHex, speed = 3.2) {
+        _c1.setHex(colorHex);
+        for (let k = 0; k < count; k++) {
+          const i = this.debrisCursor;
+          const d = this.debris[i];
+          this.debrisCursor = (this.debrisCursor + 1) % this.maxDebris;
+          d.active = true;
+          d.pos.copy(pos).addScaledVector(normal, 0.03);
+          d.vel.set(
+            normal.x + (Math.random() - 0.5) * 1.4,
+            normal.y + Math.random() * 0.9,
+            normal.z + (Math.random() - 0.5) * 1.4
+          ).normalize().multiplyScalar(speed * (0.4 + Math.random() * 0.9));
+          d.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+          d.rotVel.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16);
+          d.scale = 0.5 + Math.random() * 1.1;
+          d.life = 3.5 + Math.random() * 2.5;
+          this.debrisMesh.setColorAt(i, _c1);
+        }
+        if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
+      }
+
+      spawnGlassShatter(center, spreadVec, count = 28) {
+        for (let k = 0; k < count; k++) {
+          const s = this.shards[this.shardCursor];
+          this.shardCursor = (this.shardCursor + 1) % this.maxShards;
+          s.active = true;
+          s.pos.set(
+            center.x + (Math.random() - 0.5) * spreadVec.x,
+            center.y + (Math.random() - 0.5) * spreadVec.y,
+            center.z + (Math.random() - 0.5) * spreadVec.z
+          );
+          s.vel.set((Math.random() - 0.5) * 4.2, 0.5 + Math.random() * 2.4, (Math.random() - 0.5) * 4.2);
+          s.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+          s.rotVel.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20);
+          s.scale = 0.65 + Math.random() * 1.35;
+          s.life = 5.5 + Math.random() * 3.0;
+        }
+      }
+
+      spawnSparks(pos, normal, count = 14) {
+        for (let k = 0; k < count; k++) {
+          const sp = this.sparks[this.sparkCursor];
+          this.sparkCursor = (this.sparkCursor + 1) % this.maxSparks;
+          sp.active = true;
+          sp.pos.copy(pos).addScaledVector(normal, 0.02);
+          sp.vel.set(
+            normal.x + (Math.random() - 0.5) * 1.6,
+            normal.y + Math.random() * 1.1,
+            normal.z + (Math.random() - 0.5) * 1.6
+          ).normalize().multiplyScalar(2.8 + Math.random() * 4.5);
+          sp.maxLife = 0.16 + Math.random() * 0.22;
+          sp.life = sp.maxLife;
+        }
+      }
+
+      spawnPuff(pos, velDir, count, colorHex, startScale = 0.35, endScale = 1.9, maxAge = 0.55) {
+        _c1.setHex(colorHex);
+        for (let k = 0; k < count; k++) {
+          const i = this.puffCursor;
+          const p = this.puffs[i];
+          this.puffCursor = (this.puffCursor + 1) % this.maxPuffs;
+          p.active = true;
+          p.pos.copy(pos);
+          p.vel.set(
+            velDir.x * (0.4 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.55,
+            velDir.y * 0.4 + 0.25 + Math.random() * 0.4,
+            velDir.z * (0.4 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.55
+          );
+          p.age = 0;
+          p.maxAge = maxAge * (0.75 + Math.random() * 0.5);
+          p.startScale = startScale;
+          p.endScale = endScale * (0.75 + Math.random() * 0.5);
+          this.puffMesh.setColorAt(i, _c1);
+        }
+        if (this.puffMesh.instanceColor) this.puffMesh.instanceColor.needsUpdate = true;
+      }
+
+      update(dt, camera, audio) {
+        const gravity = -9.8;
+
+        // Casings
+        let dirtyCasings = false;
+        for (let i = 0; i < this.maxCasings; i++) {
+          const c = this.casings[i];
+          if (!c.active) continue;
+          dirtyCasings = true;
+          c.life -= dt;
+          if (c.life <= 0) {
+            c.active = false;
+            _m1.makeTranslation(0, -100, 0);
+            this.casingMesh.setMatrixAt(i, _m1);
+            continue;
+          }
+          if (c.pos.y > 0.008 || c.vel.lengthSq() > 0.001) {
+            c.vel.y += gravity * dt;
+            c.pos.addScaledVector(c.vel, dt);
+            c.rot.x += c.rotVel.x * dt;
+            c.rot.y += c.rotVel.y * dt;
+            c.rot.z += c.rotVel.z * dt;
+            if (c.pos.y <= 0.008) {
+              c.pos.y = 0.008;
+              if (c.bounces < 3 && Math.abs(c.vel.y) > 0.35) {
+                audio.playShellClink(c.pos, 1.0 - c.bounces * 0.28);
+                c.bounces++;
+              }
+              c.vel.y = -c.vel.y * 0.38;
+              c.vel.x *= 0.62;
+              c.vel.z *= 0.62;
+              c.rotVel.multiplyScalar(0.52);
+              if (Math.abs(c.vel.y) < 0.12) {
+                c.vel.set(0, 0, 0);
+                c.rotVel.set(0, 0, 0);
+                c.rot.z = Math.PI * 0.5;
+              }
+            }
+          }
+          _q1.setFromEuler(c.rot);
+          _s1.set(1, 1, 1);
+          _m1.compose(c.pos, _q1, _s1);
+          this.casingMesh.setMatrixAt(i, _m1);
+        }
+        if (dirtyCasings) this.casingMesh.instanceMatrix.needsUpdate = true;
+
+        // Debris
+        let dirtyDebris = false;
+        for (let i = 0; i < this.maxDebris; i++) {
+          const d = this.debris[i];
+          if (!d.active) continue;
+          dirtyDebris = true;
+          d.life -= dt;
+          if (d.life <= 0) {
+            d.active = false;
+            _m1.makeTranslation(0, -100, 0);
+            this.debrisMesh.setMatrixAt(i, _m1);
+            continue;
+          }
+          if (d.pos.y > 0.02 || d.vel.lengthSq() > 0.002) {
+            d.vel.y += gravity * dt;
+            d.pos.addScaledVector(d.vel, dt);
+            d.rot.x += d.rotVel.x * dt;
+            d.rot.y += d.rotVel.y * dt;
+            d.rot.z += d.rotVel.z * dt;
+            if (d.pos.y <= 0.02) {
+              d.pos.y = 0.02;
+              d.vel.y = -d.vel.y * 0.28;
+              d.vel.x *= 0.58;
+              d.vel.z *= 0.58;
+              d.rotVel.multiplyScalar(0.45);
+              if (Math.abs(d.vel.y) < 0.14) d.vel.set(0, 0, 0);
+            }
+          }
+          const fadeScale = d.life < 0.6 ? d.scale * (d.life / 0.6) : d.scale;
+          _q1.setFromEuler(d.rot);
+          _s1.set(fadeScale, fadeScale, fadeScale);
+          _m1.compose(d.pos, _q1, _s1);
+          this.debrisMesh.setMatrixAt(i, _m1);
+        }
+        if (dirtyDebris) this.debrisMesh.instanceMatrix.needsUpdate = true;
+
+        // Glass shards
+        let dirtyShards = false;
+        for (let i = 0; i < this.maxShards; i++) {
+          const s = this.shards[i];
+          if (!s.active) continue;
+          dirtyShards = true;
+          s.life -= dt;
+          if (s.life <= 0) {
+            s.active = false;
+            _m1.makeTranslation(0, -100, 0);
+            this.shardMesh.setMatrixAt(i, _m1);
+            continue;
+          }
+          if (s.pos.y > 0.015 || s.vel.lengthSq() > 0.002) {
+            s.vel.y += gravity * dt;
+            s.pos.addScaledVector(s.vel, dt);
+            s.rot.x += s.rotVel.x * dt;
+            s.rot.y += s.rotVel.y * dt;
+            s.rot.z += s.rotVel.z * dt;
+            if (s.pos.y <= 0.015) {
+              s.pos.y = 0.015;
+              s.vel.y = -s.vel.y * 0.25;
+              s.vel.x *= 0.55;
+              s.vel.z *= 0.55;
+              s.rotVel.multiplyScalar(0.4);
+              if (Math.abs(s.vel.y) < 0.12) {
+                s.vel.set(0, 0, 0);
+                s.rotVel.set(0, 0, 0);
+              }
+            }
+          }
+          const sc = s.life < 0.8 ? s.scale * (s.life / 0.8) : s.scale;
+          _q1.setFromEuler(s.rot);
+          _s1.set(sc, sc, sc);
+          _m1.compose(s.pos, _q1, _s1);
+          this.shardMesh.setMatrixAt(i, _m1);
+        }
+        if (dirtyShards) this.shardMesh.instanceMatrix.needsUpdate = true;
+
+        // Sparks
+        let dirtySparks = false;
+        for (let i = 0; i < this.maxSparks; i++) {
+          const sp = this.sparks[i];
+          if (!sp.active) continue;
+          dirtySparks = true;
+          sp.life -= dt;
+          if (sp.life <= 0) {
+            sp.active = false;
+            _m1.makeTranslation(0, -100, 0);
+            this.sparkMesh.setMatrixAt(i, _m1);
+            continue;
+          }
+          sp.vel.y += gravity * 0.85 * dt;
+          sp.pos.addScaledVector(sp.vel, dt);
+          if (sp.pos.y < 0.02) {
+            sp.pos.y = 0.02;
+            sp.vel.y = -sp.vel.y * 0.4;
+          }
+          _v1.copy(sp.vel).normalize();
+          _q1.setFromUnitVectors(_v2.set(0, 0, 1), _v1);
+          const ratio = sp.life / sp.maxLife;
+          _s1.set(ratio, ratio, ratio * 1.4);
+          _m1.compose(sp.pos, _q1, _s1);
+          this.sparkMesh.setMatrixAt(i, _m1);
+        }
+        if (dirtySparks) this.sparkMesh.instanceMatrix.needsUpdate = true;
+
+        // Dust / Smoke / Ichor Puffs
+        let dirtyPuffs = false;
+        for (let i = 0; i < this.maxPuffs; i++) {
+          const p = this.puffs[i];
+          if (!p.active) continue;
+          dirtyPuffs = true;
+          p.age += dt;
+          if (p.age >= p.maxAge) {
+            p.active = false;
+            _m1.makeTranslation(0, -100, 0);
+            this.puffMesh.setMatrixAt(i, _m1);
+            continue;
+          }
+          p.pos.addScaledVector(p.vel, dt);
+          p.vel.multiplyScalar(0.94);
+          const prog = p.age / p.maxAge;
+          const sc = (p.startScale + (p.endScale - p.startScale) * prog) * (1.0 - prog * 0.65);
+          _s1.set(sc, sc, sc);
+          _m1.compose(p.pos, camera.quaternion, _s1);
+          this.puffMesh.setMatrixAt(i, _m1);
+        }
+        if (dirtyPuffs) this.puffMesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    // =========================================================================
+    // 5. PROCEDURAL PBR ABANDONED HOSPITAL MAP & BREAKABLE PROPS
+    // =========================================================================
+    class HospitalWorld {
+      constructor(scene) {
+        this.scene = scene;
+        this.shootables = [];
+        this.colliders = []; // { minX, maxX, minZ, maxZ }
+        this.breakables = new Map(); // mesh.uuid -> breakable descriptor
+
+        // 1 = Solid Wall, 0 = Walkable Floor
+        // 11 cols x 13 rows: Main corridor, side patient rooms, observation windows, rear loop
+        this.grid = [
+          [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+          [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+          [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1],
+          [1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1],
+          [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+          [1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1],
+          [1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1],
+          [1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1],
+          [1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1],
+          [1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1],
+          [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+          [1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1],
+          [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+        ];
+        this.rows = this.grid.length;
+        this.cols = this.grid[0].length;
+
+        // Shared procedural PBR materials
+        const wallMaps = createConcreteWallMaps();
+        const floorMaps = createHospitalFloorMaps();
+        const ceilMaps = createCeilingMaps();
+        const rustMaps = createRustedMetalMaps();
+
+        this.wallMat = new THREE.MeshStandardMaterial({
+          map: wallMaps.map,
+          bumpMap: wallMaps.bumpMap,
+          bumpScale: 0.04,
+          roughnessMap: wallMaps.roughnessMap,
+          roughness: 0.92,
+          metalness: 0.04
+        });
+
+        this.floorMat = new THREE.MeshStandardMaterial({
+          map: floorMaps.map,
+          bumpMap: floorMaps.bumpMap,
+          bumpScale: 0.025,
+          roughnessMap: floorMaps.roughnessMap,
+          roughness: 0.85,
+          metalness: 0.08
+        });
+
+        this.ceilMat = new THREE.MeshStandardMaterial({
+          map: ceilMaps.map,
+          bumpMap: ceilMaps.bumpMap,
+          bumpScale: 0.03,
+          roughness: 0.96,
+          metalness: 0.02
+        });
+
+        this.rustMat = new THREE.MeshStandardMaterial({
+          map: rustMaps.map,
+          roughnessMap: rustMaps.roughnessMap,
+          roughness: 0.8,
+          metalness: 0.65
+        });
+
+        this.mattressMat = new THREE.MeshStandardMaterial({
+          color: 0x626158,
+          roughness: 0.95,
+          metalness: 0.02
+        });
+
+        this.woodMat = new THREE.MeshStandardMaterial({
+          color: 0x3b332c,
+          roughness: 0.88,
+          metalness: 0.04
+        });
+
+        this.glassMat = new THREE.MeshStandardMaterial({
+          color: 0x99a69f,
+          roughness: 0.14,
+          metalness: 0.18,
+          transparent: true,
+          opacity: 0.34,
+          side: THREE.DoubleSide
+        });
+
+        // Fluorescent fixture state (Shadow Caster #2)
+        this.fluorescentLight = null;
+        this.fluorescentTube = null;
+        this.fluorescentAlive = true;
+        this.fluorescentPos = new THREE.Vector3();
+        this.flickerVal = 0.5;
+        this.flickerTimer = 0;
+
+        this.buildArchitecture();
+        this.buildPropsAndBreakables();
+      }
+
+      gridToWorld(gx, gz, out = new THREE.Vector3()) {
+        out.set((gx - 5) * CELL_SIZE, 0, (gz - 11) * CELL_SIZE);
+        return out;
+      }
+
+      worldToGrid(wx, wz) {
+        return {
+          x: Math.round(wx / CELL_SIZE + 5),
+          z: Math.round(wz / CELL_SIZE + 11)
+        };
+      }
+
+      isWalkable(gx, gz) {
+        if (gz < 0 || gz >= this.rows || gx < 0 || gx >= this.cols) return false;
+        return this.grid[gz][gx] === 0;
+      }
+
+      addCollider(cx, cz, halfW, halfD) {
+        this.colliders.push({
+          minX: cx - halfW,
+          maxX: cx + halfW,
+          minZ: cz - halfD,
+          maxZ: cz + halfD
+        });
+      }
+
+      buildArchitecture() {
+        const totalW = this.cols * CELL_SIZE;
+        const totalD = this.rows * CELL_SIZE;
+
+        // Floor
+        this.floorMat.map.repeat.set(this.cols * 1.15, this.rows * 1.15);
+        this.floorMat.bumpMap.repeat.set(this.cols * 1.15, this.rows * 1.15);
+        this.floorMat.roughnessMap.repeat.set(this.cols * 1.15, this.rows * 1.15);
+
+        const floorGeo = new THREE.PlaneGeometry(totalW, totalD);
+        floorGeo.rotateX(-Math.PI / 2);
+        const floor = new THREE.Mesh(floorGeo, this.floorMat);
+        floor.position.set(0, 0, -5.0 * CELL_SIZE);
+        floor.receiveShadow = true;
+        floor.userData.materialType = 'concrete';
+        this.scene.add(floor);
+        this.shootables.push(floor);
+
+        // Ceiling
+        this.ceilMat.map.repeat.set(this.cols * 1.5, this.rows * 1.5);
+        this.ceilMat.bumpMap.repeat.set(this.cols * 1.5, this.rows * 1.5);
+        const ceilGeo = new THREE.PlaneGeometry(totalW, totalD);
+        ceilGeo.rotateX(Math.PI / 2);
+        const ceil = new THREE.Mesh(ceilGeo, this.ceilMat);
+        ceil.position.set(0, WALL_HEIGHT, -5.0 * CELL_SIZE);
+        ceil.receiveShadow = true;
+        ceil.userData.materialType = 'concrete';
+        this.scene.add(ceil);
+        this.shootables.push(ceil);
+
+        // Walls built as individual solid cells (with subtle vertex displacement for aged realism)
+        const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE, 2, 2, 2);
+        const posAttr = wallGeo.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+          const vx = posAttr.getX(i);
+          const vy = posAttr.getY(i);
+          const vz = posAttr.getZ(i);
+          if (Math.abs(vy) < WALL_HEIGHT * 0.49) {
+            const jitter = (hash2D(vx * 3.1 + vy, vz * 2.7) - 0.5) * 0.025;
+            posAttr.setX(i, vx + jitter);
+            posAttr.setZ(i, vz + jitter);
+          }
+        }
+        wallGeo.computeVertexNormals();
+
+        const p = new THREE.Vector3();
+        for (let gz = 0; gz < this.rows; gz++) {
+          for (let gx = 0; gx < this.cols; gx++) {
+            if (this.grid[gz][gx] !== 1) continue;
+            // Skip completely buried exterior wall blocks
+            const adjOpen =
+              this.isWalkable(gx + 1, gz) || this.isWalkable(gx - 1, gz) ||
+              this.isWalkable(gx, gz + 1) || this.isWalkable(gx, gz - 1);
+            if (!adjOpen) continue;
+
+            this.gridToWorld(gx, gz, p);
+            const wall = new THREE.Mesh(wallGeo, this.wallMat);
+            wall.position.set(p.x, WALL_HEIGHT * 0.5, p.z);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            wall.userData.materialType = 'concrete';
+            this.scene.add(wall);
+            this.shootables.push(wall);
+            this.addCollider(p.x, p.z, CELL_SIZE * 0.5, CELL_SIZE * 0.5);
+          }
+        }
+
+        // Overhead corroded corridor pipes for realistic silhouette shadows
+        const pipeGeo = new THREE.CylinderGeometry(0.055, 0.055, CELL_SIZE * 9, 8);
+        pipeGeo.rotateX(Math.PI / 2);
+        for (const ox of [-1.25, 1.25]) {
+          const pipe = new THREE.Mesh(pipeGeo, this.rustMat);
+          pipe.position.set(ox, WALL_HEIGHT - 0.16, -5.5 * CELL_SIZE);
+          pipe.castShadow = true;
+          pipe.userData.materialType = 'metal';
+          this.scene.add(pipe);
+          this.shootables.push(pipe);
+        }
+      }
+
+      buildPropsAndBreakables() {
+        const p = new THREE.Vector3();
+
+        // 1) Flickering Broken Ceiling Fluorescent Fixture down central corridor (gz=6, gx=5)
+        this.gridToWorld(5, 6, p);
+        this.fluorescentPos.set(p.x, WALL_HEIGHT - 0.14, p.z);
+
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 1.35), this.rustMat);
+        housing.position.copy(this.fluorescentPos).add(new THREE.Vector3(0, 0.08, 0));
+        housing.rotation.z = 0.06; // hanging slightly crooked
+        housing.userData.materialType = 'metal';
+        this.scene.add(housing);
+        this.shootables.push(housing);
+
+        const tubeMat = new THREE.MeshStandardMaterial({
+          color: 0xd4dcd2,
+          emissive: new THREE.Color(0x98ad96),
+          emissiveIntensity: 0.9,
+          roughness: 0.25
+        });
+        this.fluorescentTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.22, 8), tubeMat);
+        this.fluorescentTube.rotation.x = Math.PI / 2;
+        this.fluorescentTube.rotation.z = 0.06;
+        this.fluorescentTube.position.copy(this.fluorescentPos);
+        this.fluorescentTube.userData.materialType = 'glass';
+        this.scene.add(this.fluorescentTube);
+        this.shootables.push(this.fluorescentTube);
+        this.breakables.set(this.fluorescentTube.uuid, {
+          type: 'fluorescent',
+          mesh: this.fluorescentTube,
+          hp: 1,
+          broken: false,
+          spread: new THREE.Vector3(0.2, 0.2, 1.1)
+        });
+
+        // Shadow Caster #2: Sickly dim flickering fluorescent point light
+        this.fluorescentLight = new THREE.PointLight(0xb2c2ae, 3.6, 15.0, 1.85);
+        this.fluorescentLight.position.set(p.x, WALL_HEIGHT - 0.34, p.z);
+        this.fluorescentLight.castShadow = true;
+        this.fluorescentLight.shadow.mapSize.set(512, 512);
+        this.fluorescentLight.shadow.bias = -0.0005;
+        this.fluorescentLight.shadow.normalBias = 0.025;
+        this.scene.add(this.fluorescentLight);
+
+        // 2) Weathered Iron Hospital Beds (some upright in rooms, one shoved askew in corridor)
+        this.spawnHospitalBed(3, 7, 0.15, false);
+        this.spawnHospitalBed(7, 7, -0.1, false);
+        this.spawnHospitalBed(3, 3, 0.42, false);
+        this.spawnHospitalBed(7, 3, -0.25, false);
+        this.spawnHospitalBed(5, 8, 1.18, true); // corridor obstacle
+
+        // 3) Tipped & Standing IV Stands
+        this.spawnIVStand(4.7, 9.2, true);
+        this.spawnIVStand(5.35, 5.4, false);
+        this.spawnIVStand(3.2, 5.1, false);
+        this.spawnIVStand(7.1, 5.2, true);
+
+        // 4) Ajar Patient Doors casting dramatic angled shadows
+        this.spawnAjarDoor(4.48, 8.0, 0.55);
+        this.spawnAjarDoor(5.52, 8.0, -0.78);
+        this.spawnAjarDoor(4.48, 3.0, 0.92);
+        this.spawnAjarDoor(5.52, 3.0, -0.45);
+
+        // 5) Breakable Glass Observation Windows between corridor & patient wards
+        this.spawnBreakableWindow(4.48, 6.0);
+        this.spawnBreakableWindow(5.52, 6.0);
+        this.spawnBreakableWindow(4.48, 4.0);
+        this.spawnBreakableWindow(5.52, 4.0);
+
+        // 6) Old CRT Medical Monitors on Metal Carts (breakable glass + sparks)
+        this.spawnCRTCart(5.36, 9.6, -0.4);
+        this.spawnCRTCart(3.35, 6.6, 0.55);
+        this.spawnCRTCart(6.85, 3.5, -0.65);
+
+        // 7) Metal Supply Tables with Breakable Glass Medicine Bottles
+        this.spawnBottleTable(4.65, 7.2);
+        this.spawnBottleTable(5.32, 4.6);
+        this.spawnBottleTable(2.9, 1.2);
+
+        // 8) Floor Concrete Rubble & Damp Puddle Decals
+        const rubbleGeo = new THREE.DodecahedronGeometry(0.11, 0);
+        const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x454743, roughness: 0.96 });
+        for (let i = 0; i < 36; i++) {
+          const gx = 1 + Math.floor(hash2D(i, 1.7) * 9);
+          const gz = 1 + Math.floor(hash2D(i, 6.3) * 10);
+          if (!this.isWalkable(gx, gz)) continue;
+          this.gridToWorld(gx, gz, p);
+          const chunk = new THREE.Mesh(rubbleGeo, rubbleMat);
+          chunk.position.set(
+            p.x + (hash2D(i, 2.2) - 0.5) * 2.4,
+            0.04,
+            p.z + (hash2D(i, 8.8) - 0.5) * 2.4
+          );
+          chunk.scale.set(0.6 + hash2D(i, 3.3) * 1.4, 0.35 + hash2D(i, 4.4) * 0.5, 0.6 + hash2D(i, 5.5) * 1.2);
+          chunk.rotation.set(hash2D(i, 9.1) * 3, hash2D(i, 1.4) * 3, 0);
+          chunk.receiveShadow = true;
+          chunk.userData.materialType = 'concrete';
+          this.scene.add(chunk);
+        }
+      }
+
+      spawnHospitalBed(gx, gz, rotY, addBlockCollider) {
+        const g = new THREE.Group();
+        const p = this.gridToWorld(gx, gz);
+        g.position.set(p.x, 0, p.z);
+        g.rotation.y = rotY;
+
+        // Metal frame
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.1, 2.05), this.rustMat);
+        frame.position.y = 0.54;
+        frame.castShadow = true;
+        frame.receiveShadow = true;
+        frame.userData.materialType = 'metal';
+        g.add(frame);
+        this.shootables.push(frame);
+
+        // Legs + Headboard/Footboard bars
+        const legGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.92, 6);
+        for (const lx of [-0.44, 0.44]) {
+          for (const lz of [-0.98, 0.98]) {
+            const leg = new THREE.Mesh(legGeo, this.rustMat);
+            leg.position.set(lx, 0.46, lz);
+            leg.castShadow = true;
+            leg.userData.materialType = 'metal';
+            g.add(leg);
+          }
+        }
+        const railGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.9, 6);
+        railGeo.rotateZ(Math.PI / 2);
+        for (const rz of [-0.98, 0.98]) {
+          const bar = new THREE.Mesh(railGeo, this.rustMat);
+          bar.position.set(0, 0.92, rz);
+          bar.castShadow = true;
+          g.add(bar);
+        }
+
+        // Stained mattress
+        const matt = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.19, 1.94), this.mattressMat);
+        matt.position.y = 0.68;
+        matt.castShadow = true;
+        matt.receiveShadow = true;
+        matt.userData.materialType = 'wood';
+        g.add(matt);
+        this.shootables.push(matt);
+
+        this.scene.add(g);
+        if (addBlockCollider) {
+          this.addCollider(p.x, p.z, 0.62, 0.62);
+        } else {
+          this.addCollider(p.x, p.z, 0.52, 0.92);
+        }
+      }
+
+      spawnIVStand(gx, gz, tipped) {
+        const g = new THREE.Group();
+        const p = this.gridToWorld(gx, gz);
+        g.position.set(p.x, 0, p.z);
+
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 1.9, 6), this.rustMat);
+        pole.position.y = 0.95;
+        pole.castShadow = true;
+        pole.userData.materialType = 'metal';
+        g.add(pole);
+        this.shootables.push(pole);
+
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.05, 5), this.rustMat);
+        base.position.y = 0.04;
+        g.add(base);
+
+        const hook = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 0.02), this.rustMat);
+        hook.position.y = 1.88;
+        g.add(hook);
+
+        if (tipped) {
+          g.rotation.z = 1.44;
+          g.rotation.y = 0.65;
+          g.position.y = 0.06;
+        }
+        this.scene.add(g);
+      }
+
+      spawnAjarDoor(gx, gz, openAngle) {
+        const p = this.gridToWorld(gx, gz);
+        const pivot = new THREE.Group();
+        pivot.position.set(p.x, 0, p.z - 0.52);
+        pivot.rotation.y = openAngle;
+
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.35, 1.05), this.woodMat);
+        door.position.set(0, 1.175, 0.52);
+        door.castShadow = true;
+        door.receiveShadow = true;
+        door.userData.materialType = 'wood';
+        pivot.add(door);
+        this.shootables.push(door);
+
+        // Metal handle
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.14), this.rustMat);
+        handle.position.set(0, 1.05, 0.9);
+        pivot.add(handle);
+
+        this.scene.add(pivot);
+      }
+
+      spawnBreakableWindow(gx, gz) {
+        const p = this.gridToWorld(gx, gz);
+        // Window wooden/metal frame
+        const frameTop = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 1.55), this.rustMat);
+        frameTop.position.set(p.x, 2.25, p.z);
+        this.scene.add(frameTop);
+        const frameBot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 1.55), this.rustMat);
+        frameBot.position.set(p.x, 1.02, p.z);
+        this.scene.add(frameBot);
+
+        // Breakable glass pane
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(0.025, 1.18, 1.46), this.glassMat);
+        pane.position.set(p.x, 1.63, p.z);
+        pane.userData.materialType = 'glass';
+        this.scene.add(pane);
+        this.shootables.push(pane);
+
+        this.breakables.set(pane.uuid, {
+          type: 'glass_window',
+          mesh: pane,
+          hp: 1,
+          broken: false,
+          spread: new THREE.Vector3(0.12, 1.0, 1.3)
+        });
+      }
+
+      spawnCRTCart(gx, gz, rotY) {
+        const p = this.gridToWorld(gx, gz);
+        const g = new THREE.Group();
+        g.position.set(p.x, 0, p.z);
+        g.rotation.y = rotY;
+
+        const cart = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.86, 0.52), this.rustMat);
+        cart.position.y = 0.43;
+        cart.castShadow = true;
+        cart.receiveShadow = true;
+        cart.userData.materialType = 'metal';
+        g.add(cart);
+        this.shootables.push(cart);
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.42), new THREE.MeshStandardMaterial({ color: 0x3b3d38, roughness: 0.78 }));
+        body.position.set(0, 1.06, 0);
+        body.castShadow = true;
+        body.userData.materialType = 'metal';
+        g.add(body);
+        this.shootables.push(body);
+
+        const screen = new THREE.Mesh(
+          new THREE.BoxGeometry(0.38, 0.28, 0.03),
+          new THREE.MeshStandardMaterial({ color: 0x1a201d, roughness: 0.12, metalness: 0.35 })
+        );
+        screen.position.set(0, 1.06, 0.21);
+        screen.userData.materialType = 'glass';
+        g.add(screen);
+        this.shootables.push(screen);
+
+        this.breakables.set(screen.uuid, {
+          type: 'crt',
+          mesh: screen,
+          hp: 1,
+          broken: false,
+          spread: new THREE.Vector3(0.35, 0.25, 0.12)
+        });
+
+        this.scene.add(g);
+        this.addCollider(p.x, p.z, 0.38, 0.38);
+      }
+
+      spawnBottleTable(gx, gz) {
+        const p = this.gridToWorld(gx, gz);
+        const table = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.78, 0.48), this.rustMat);
+        table.position.set(p.x, 0.39, p.z);
+        table.castShadow = true;
+        table.receiveShadow = true;
+        table.userData.materialType = 'metal';
+        this.scene.add(table);
+        this.shootables.push(table);
+        this.addCollider(p.x, p.z, 0.52, 0.3);
+
+        const bottleGeo = new THREE.CylinderGeometry(0.032, 0.038, 0.19, 8);
+        const bottleMat = new THREE.MeshStandardMaterial({
+          color: 0x625a48,
+          roughness: 0.16,
+          metalness: 0.12,
+          transparent: true,
+          opacity: 0.78
+        });
+
+        for (let b = 0; b < 3; b++) {
+          const bottle = new THREE.Mesh(bottleGeo, bottleMat);
+          bottle.position.set(p.x - 0.26 + b * 0.24, 0.875, p.z + (b === 1 ? 0.08 : -0.05));
+          bottle.userData.materialType = 'glass';
+          this.scene.add(bottle);
+          this.shootables.push(bottle);
+          this.breakables.set(bottle.uuid, {
+            type: 'bottle',
+            mesh: bottle,
+            hp: 1,
+            broken: false,
+            spread: new THREE.Vector3(0.14, 0.18, 0.14)
+          });
+        }
+      }
+
+      handleBreakableHit(mesh, hitPoint, hitNormal, destruction, audio) {
+        const info = this.breakables.get(mesh.uuid);
+        if (!info || info.broken) return false;
+        info.hp -= 1;
+        if (info.hp <= 0) {
+          info.broken = true;
+          mesh.visible = false;
+          // Remove from shootables
+          const idx = this.shootables.indexOf(mesh);
+          if (idx !== -1) this.shootables.splice(idx, 1);
+
+          mesh.getWorldPosition(_v7);
+          const count = info.type === 'glass_window' ? 34 : (info.type === 'bottle' ? 14 : 20);
+          destruction.spawnGlassShatter(_v7, info.spread, count);
+          audio.playImpact('glass', _v7);
+
+          if (info.type === 'crt' || info.type === 'fluorescent') {
+            destruction.spawnSparks(hitPoint, hitNormal, 20);
+            destruction.spawnPuff(hitPoint, hitNormal, 5, 0x777a74, 0.25, 1.3, 0.65);
+          }
+          if (info.type === 'fluorescent') {
+            this.fluorescentAlive = false;
+            this.fluorescentLight.intensity = 0;
+            this.fluorescentLight.visible = false;
+          }
+          return true;
+        }
+        return false;
+      }
+
+      resolvePlayerCollision(pos, radius = 0.34) {
+        for (let i = 0; i < this.colliders.length; i++) {
+          const b = this.colliders[i];
+          const closestX = Math.max(b.minX, Math.min(pos.x, b.maxX));
+          const closestZ = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
+          const dx = pos.x - closestX;
+          const dz = pos.z - closestZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < radius * radius) {
+            if (distSq > 0.000001) {
+              const dist = Math.sqrt(distSq);
+              const push = radius - dist;
+              pos.x += (dx / dist) * push;
+              pos.z += (dz / dist) * push;
+            } else {
+              pos.z += radius;
+            }
+          }
+        }
+      }
+
+      updateFluorescent(dt, t) {
+        if (!this.fluorescentAlive) {
+          this.flickerVal = 0;
+          return 0;
+        }
+        this.flickerTimer -= dt;
+        if (this.flickerTimer <= 0) {
+          const r = Math.random();
+          if (r < 0.16) {
+            this.flickerVal = 0.04;
+            this.flickerTimer = 0.03 + Math.random() * 0.11;
+          } else if (r < 0.34) {
+            this.flickerVal = 0.32 + Math.random() * 0.28;
+            this.flickerTimer = 0.04 + Math.random() * 0.09;
+          } else {
+            this.flickerVal = 0.85 + Math.sin(t * 58) * 0.08;
+            this.flickerTimer = 0.12 + Math.random() * 0.55;
+          }
+        }
+        this.fluorescentLight.intensity = this.flickerVal * 3.8;
+        this.fluorescentTube.material.emissiveIntensity = this.flickerVal * 1.15;
+        return this.flickerVal;
+      }
+    }
+
+    // =========================================================================
+    // 6. PISTOL, TACTICAL HANDS, CLEAN FLASHLIGHT & TRUE MUZZLE BALLISTICS
+    // =========================================================================
+    class WeaponSystem {
+      constructor(scene, camera) {
+        this.scene = scene;
+        this.camera = camera;
+
+        this.pivot = new THREE.Group();
+        camera.add(this.pivot);
+
+        // Tactical materials (strictly realistic matte gunmetal & worn fabric gloves)
+        const gunmetal = new THREE.MeshStandardMaterial({ color: 0x232527, metalness: 0.86, roughness: 0.34 });
+        const polymer = new THREE.MeshStandardMaterial({ color: 0x161718, metalness: 0.18, roughness: 0.82 });
+        const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1c1d1b, metalness: 0.05, roughness: 0.92 });
+        const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x222522, roughness: 0.95 });
+        const sightDotMat = new THREE.MeshStandardMaterial({ color: 0xb9bdb5, roughness: 0.45 });
+
+        this.gunGroup = new THREE.Group();
+        this.pivot.add(this.gunGroup);
+
+        // Pistol Frame & Grip
+        const lowerFrame = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.026, 0.185), polymer);
+        lowerFrame.position.set(0, -0.012, -0.04);
+        this.gunGroup.add(lowerFrame);
+
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.029, 0.115, 0.048), polymer);
+        grip.position.set(0, -0.072, 0.024);
+        grip.rotation.x = 0.24;
+        this.gunGroup.add(grip);
+
+        const triggerGuard = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.032, 0.045), polymer);
+        triggerGuard.position.set(0, -0.038, -0.018);
+        this.gunGroup.add(triggerGuard);
+
+        // Detachable Magazine (animated during R reload)
+        this.magazine = new THREE.Mesh(new THREE.BoxGeometry(0.023, 0.105, 0.036), gunmetal);
+        this.magazine.position.set(0, -0.075, 0.026);
+        this.magazine.rotation.x = 0.24;
+        this.gunGroup.add(this.magazine);
+
+        // Reciprocating Slide (blowback on shot + racked on reload)
+        this.slide = new THREE.Group();
+        const slideBody = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.030, 0.195), gunmetal);
+        slideBody.position.set(0, 0.014, -0.044);
+        this.slide.add(slideBody);
+
+        // Subtle realistic non-neon white/pale iron sight dots
+        const rearL = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.006, 0.006), sightDotMat);
+        rearL.position.set(-0.008, 0.032, 0.045);
+        const rearR = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.006, 0.006), sightDotMat);
+        rearR.position.set(0.008, 0.032, 0.045);
+        const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.007, 0.008), sightDotMat);
+        frontSight.position.set(0, 0.032, -0.132);
+        this.slide.add(rearL, rearR, frontSight);
+        this.gunGroup.add(this.slide);
+
+        // Inner Barrel & Underbarrel Tactical Flashlight Module
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.17, 10), gunmetal);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.012, -0.068);
+        this.gunGroup.add(barrel);
+
+        const tacLightBody = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.075, 10), gunmetal);
+        tacLightBody.rotation.x = Math.PI / 2;
+        tacLightBody.position.set(0, -0.028, -0.095);
+        this.gunGroup.add(tacLightBody);
+
+        // True Muzzle & Ejection Anchors
+        this.muzzleAnchor = new THREE.Object3D();
+        this.muzzleAnchor.position.set(0, 0.012, -0.165);
+        this.gunGroup.add(this.muzzleAnchor);
+
+        this.ejectAnchor = new THREE.Object3D();
+        this.ejectAnchor.position.set(0.020, 0.018, -0.022);
+        this.gunGroup.add(this.ejectAnchor);
+
+        this.flashlightAnchor = new THREE.Object3D();
+        this.flashlightAnchor.position.set(0, -0.028, -0.145);
+        this.gunGroup.add(this.flashlightAnchor);
+
+        // Tactical-Gloved Two Hands (Right firing hand + Left support hand + Forearms)
+        const rightHand = new THREE.Group();
+        const rPalm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.072, 0.068), gloveMat);
+        rPalm.position.set(0.012, -0.074, 0.036);
+        rPalm.rotation.x = 0.24;
+        const rThumb = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.022, 0.055), gloveMat);
+        rThumb.position.set(-0.018, -0.042, 0.02);
+        const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.046, 0.36, 8), sleeveMat);
+        rArm.rotation.x = Math.PI * 0.42;
+        rArm.rotation.z = -0.18;
+        rArm.position.set(0.075, -0.145, 0.205);
+        rightHand.add(rPalm, rThumb, rArm);
+        this.gunGroup.add(rightHand);
+
+        this.leftHand = new THREE.Group();
+        const lPalm = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.068, 0.072), gloveMat);
+        lPalm.position.set(-0.014, -0.082, 0.012);
+        lPalm.rotation.x = 0.2;
+        const lFingers = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.056, 0.028), gloveMat);
+        lFingers.position.set(0.008, -0.082, -0.022);
+        const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.045, 0.38, 8), sleeveMat);
+        lArm.rotation.x = Math.PI * 0.43;
+        lArm.rotation.z = 0.24;
+        lArm.position.set(-0.098, -0.15, 0.195);
+        this.leftHand.add(lPalm, lFingers, lArm);
+        this.gunGroup.add(this.leftHand);
+
+        // 40ms Muzzle Flash (PointLight + Layered Organic Starburst Planes)
+        this.muzzleLight = new THREE.PointLight(0xffdfb0, 0, 14.0, 1.8);
+        this.muzzleLight.position.set(0, 0.015, -0.22);
+        this.gunGroup.add(this.muzzleLight);
+
+        const flashCanvas = makeCanvas(128, 128);
+        const fCtx = flashCanvas.getContext('2d');
+        const fg = fCtx.createRadialGradient(64, 64, 3, 64, 64, 60);
+        fg.addColorStop(0, 'rgba(255, 250, 232, 1)');
+        fg.addColorStop(0.28, 'rgba(255, 214, 138, 0.85)');
+        fg.addColorStop(0.65, 'rgba(220, 132, 54, 0.22)');
+        fg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        fCtx.fillStyle = fg;
+        fCtx.fillRect(0, 0, 128, 128);
+        const flashMat = new THREE.MeshBasicMaterial({
+          map: new THREE.CanvasTexture(flashCanvas),
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide
+        });
+        this.muzzleFlashGroup = new THREE.Group();
+        this.muzzleFlashGroup.position.set(0, 0.012, -0.205);
+        const fp1 = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), flashMat);
+        const fp2 = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.12), flashMat);
+        fp2.rotation.y = Math.PI / 2;
+        this.muzzleFlashGroup.add(fp1, fp2);
+        this.muzzleFlashGroup.visible = false;
+        this.gunGroup.add(this.muzzleFlashGroup);
+
+        // Shadow Caster #1: CLEAN Optical Tactical Flashlight (SpotLight + Fresnel Volumetric Cone)
+        this.flashlightOn = true;
+        this.flashlightAngle = Math.PI * 0.24;
+        this.flashlightRange = 25.0;
+        this.flashlight = new THREE.SpotLight(0xeeeae0, 16.5, this.flashlightRange, this.flashlightAngle, 0.60, 1.55);
+        this.flashlight.map = createCleanFlashlightCookie();
+        this.flashlight.castShadow = true;
+        this.flashlight.shadow.mapSize.set(1024, 1024);
+        this.flashlight.shadow.camera.near = 0.16;
+        this.flashlight.shadow.camera.far = this.flashlightRange;
+        this.flashlight.shadow.bias = -0.00035;
+        this.flashlight.shadow.normalBias = 0.025;
+        this.scene.add(this.flashlight);
+        this.scene.add(this.flashlight.target);
+
+        // Subtle Fresnel Volumetric Beam Cone
+        const coneLen = 7.5;
+        const coneRadius = Math.tan(this.flashlightAngle * 0.85) * coneLen;
+        const coneGeo = new THREE.ConeGeometry(coneRadius, coneLen, 24, 1, true);
+        coneGeo.translate(0, -coneLen * 0.5, 0);
+        coneGeo.rotateX(Math.PI / 2);
+        this.volBeamMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uOpacity: { value: 0.052 }
+          },
+          vertexShader: /* glsl */ `
+            varying vec3 vNormalView;
+            varying vec3 vViewDir;
+            varying float vLen;
+            void main() {
+              vLen = clamp(-position.z / 7.5, 0.0, 1.0);
+              vec4 mv = modelViewMatrix * vec4(position, 1.0);
+              vNormalView = normalize(normalMatrix * normal);
+              vViewDir = normalize(-mv.xyz);
+              gl_Position = projectionMatrix * mv;
+            }
+          `,
+          fragmentShader: /* glsl */ `
+            uniform float uOpacity;
+            varying vec3 vNormalView;
+            varying vec3 vViewDir;
+            varying float vLen;
+            void main() {
+              float fresnel = pow(abs(dot(vNormalView, vViewDir)), 1.9);
+              float longitudinal = smoothstep(0.0, 0.12, vLen) * pow(1.0 - vLen, 2.2);
+              float alpha = fresnel * longitudinal * uOpacity;
+              gl_FragColor = vec4(0.86, 0.88, 0.84, alpha);
+            }
+          `,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending
+        });
+        this.volBeam = new THREE.Mesh(coneGeo, this.volBeamMat);
+        this.scene.add(this.volBeam);
+
+        // Smooth flashlight lag state
+        this.lightPosSmooth = new THREE.Vector3();
+        this.lightTargetSmooth = new THREE.Vector3();
+        this.lightInitialized = false;
+
+        // Weapon physics & spring-damper state
+        this.basePos = new THREE.Vector3(0.088, -0.118, -0.275);
+        this.recoilZ = 0;
+        this.recoilVelZ = 0;
+        this.recoilPitch = 0;
+        this.recoilVelPitch = 0;
+        this.slideOffset = 0;
+        this.swayX = 0;
+        this.swayY = 0;
+
+        // Ammo & reload state (no HUD counter — count shots / listen for dry click)
+        this.magSize = 12;
+        this.ammo = 13;
+        this.reloading = false;
+        this.reloadTimer = 0;
+        this.reloadStage = 0;
+        this.fireCooldown = 0;
+        this.flashTimer = 0;
+      }
+
+      toggleFlashlight(audio) {
+        this.flashlightOn = !this.flashlightOn;
+        this.flashlight.visible = this.flashlightOn;
+        this.volBeam.visible = this.flashlightOn;
+        audio.playClick(this.flashlightOn ? 1850 : 1280, 0.15);
+      }
+
+      startReload(audio) {
+        const cap = this.ammo > 0 ? this.magSize + 1 : this.magSize;
+        if (this.reloading || this.ammo >= cap) return;
+        this.reloading = true;
+        this.reloadTimer = 0;
+        this.reloadStage = 0;
+        audio.playReloadStage('out');
+      }
+
+      tryFire(audio, destruction, world, monster) {
+        if (this.reloading || this.fireCooldown > 0) return false;
+        if (this.ammo <= 0) {
+          this.fireCooldown = 0.2;
+          audio.playClick(2050, 0.14);
+          return false;
+        }
+
+        this.ammo--;
+        this.fireCooldown = 0.17;
+
+        // Strong realistic vertical muzzle flip + backward kick + slide blowback
+        this.recoilVelZ += 0.94;
+        this.recoilVelPitch += 4.9;
+        this.slideOffset = 0.044;
+
+        // 45ms muzzle flash
+        this.flashTimer = 0.045;
+        this.muzzleLight.intensity = 18.0;
+        this.muzzleFlashGroup.visible = true;
+        this.muzzleFlashGroup.rotation.z = Math.random() * Math.PI * 2;
+
+        audio.playGunshot();
+
+        // True Muzzle World Position & Barrel Direction
+        this.gunGroup.updateWorldMatrix(true, false);
+        this.muzzleAnchor.getWorldPosition(_v1);
+        this.muzzleAnchor.getWorldQuaternion(_q1);
+        _v2.copy(_fwd).applyQuaternion(_q1).normalize();
+
+        // Muzzle smoke puff
+        destruction.spawnPuff(_v1, _v2, 2, 0x999d96, 0.14, 0.72, 0.42);
+
+        // Eject spinning brass casing
+        this.ejectAnchor.getWorldPosition(_v3);
+        _v4.set(1, 0, 0).applyQuaternion(_q1);
+        _v5.set(0, 1, 0).applyQuaternion(_q1);
+        destruction.spawnCasing(_v3, _v4, _v5, _v2);
+
+        // True Muzzle Raycast (against hospital + breakables + monster hitboxes)
+        _raycaster.set(_v1, _v2);
+        _raycaster.near = 0.05;
+        _raycaster.far = 36.0;
+
+        // Combine monster hit meshes & world shootables cleanly without allocating each shot
+        const monsterHits = _raycaster.intersectObjects(monster.hitMeshes, false);
+        const worldHits = _raycaster.intersectObjects(world.shootables, false);
+
+        const mHit = monsterHits.length > 0 ? monsterHits[0] : null;
+        const wHit = worldHits.length > 0 ? worldHits[0] : null;
+
+        if (mHit && (!wHit || mHit.distance < wHit.distance)) {
+          // Monster hit!
+          _v6.copy(mHit.face ? mHit.face.normal : _v2).transformDirection(mHit.object.matrixWorld).normalize();
+          const zone = mHit.object.userData.hitZone || 'torso';
+          monster.onShot(zone, mHit.point, _v2, audio);
+          destruction.spawnDebris(mHit.point, _v6, 10, 0x161717, 2.8);
+          destruction.spawnPuff(mHit.point, _v6, 4, 0x1b1d1c, 0.25, 1.35, 0.55);
+          audio.playImpact('flesh', mHit.point);
+        } else if (wHit) {
+          const matType = wHit.object.userData.materialType || 'concrete';
+          _v6.copy(wHit.face ? wHit.face.normal : _v2).transformDirection(wHit.object.matrixWorld).normalize();
+
+          const shattered = world.handleBreakableHit(wHit.object, wHit.point, _v6, destruction, audio);
+          if (!shattered) {
+            if (matType === 'metal') {
+              destruction.spawnSparks(wHit.point, _v6, 14);
+              destruction.spawnDecal(wHit.point, _v6);
+              audio.playImpact('metal', wHit.point);
+            } else if (matType === 'wood') {
+              destruction.spawnDebris(wHit.point, _v6, 8, 0x453a30, 2.8);
+              destruction.spawnDecal(wHit.point, _v6);
+              audio.playImpact('concrete', wHit.point);
+            } else {
+              // Concrete / tile / plaster
+              destruction.spawnDecal(wHit.point, _v6);
+              destruction.spawnDebris(wHit.point, _v6, 10, 0x6b6d67, 3.2);
+              destruction.spawnPuff(wHit.point, _v6, 3, 0x8e918a, 0.22, 1.15, 0.5);
+              audio.playImpact('concrete', wHit.point);
+            }
+          }
+        }
+
+        return true;
+      }
+
+      getFlashlightWorldRay(outPos, outDir) {
+        outPos.copy(this.flashlight.position);
+        outDir.copy(this.flashlight.target.position).sub(this.flashlight.position).normalize();
+      }
+
+      update(dt, t, aimYaw, aimPitch, moveSpeed, isSprinting, mouseDX, mouseDY, proximity, audio) {
+        this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+
+        // Muzzle flash decay
+        if (this.flashTimer > 0) {
+          this.flashTimer -= dt;
+          if (this.flashTimer <= 0) {
+            this.flashTimer = 0;
+            this.muzzleLight.intensity = 0;
+            this.muzzleFlashGroup.visible = false;
+          }
+        }
+
+        // Spring-damper recoil physics
+        const kZ = 145, dZ = 16;
+        const kP = 125, dP = 15;
+        this.recoilVelZ += (-kZ * this.recoilZ - dZ * this.recoilVelZ) * dt;
+        this.recoilZ += this.recoilVelZ * dt;
+        this.recoilVelPitch += (-kP * this.recoilPitch - dP * this.recoilVelPitch) * dt;
+        this.recoilPitch += this.recoilVelPitch * dt;
+
+        // Slide blowback return (stays locked back on empty mag)
+        const targetSlide = (this.ammo === 0 && !this.reloading) ? 0.036 : 0;
+        this.slideOffset = THREE.MathUtils.lerp(this.slideOffset, targetSlide, Math.min(1, dt * 26));
+
+        // Weapon sway & lag from mouse inertia
+        this.swayX = THREE.MathUtils.lerp(this.swayX, THREE.MathUtils.clamp(-mouseDX * 0.0005, -0.025, 0.025), Math.min(1, dt * 11));
+        this.swayY = THREE.MathUtils.lerp(this.swayY, THREE.MathUtils.clamp(mouseDY * 0.0005, -0.022, 0.022), Math.min(1, dt * 11));
+
+        // Multi-stage Tactical Reload Animation (1.9s total)
+        let rPitch = 0, rRoll = 0, rDropY = 0;
+        let magDrop = 0;
+        let leftHandY = 0, leftHandZ = 0;
+        if (this.reloading) {
+          this.reloadTimer += dt;
+          if (this.reloadTimer < 0.55) {
+            // Stage 1: Tilt pistol & drop magazine
+            const p = this.reloadTimer / 0.55;
+            rRoll = -0.58 * Math.sin(p * Math.PI * 0.5);
+            rPitch = 0.24 * Math.sin(p * Math.PI * 0.5);
+            magDrop = -0.18 * p;
+            leftHandY = -0.16 * p;
+          } else if (this.reloadTimer < 1.25) {
+            // Stage 2: Insert fresh magazine
+            if (this.reloadStage < 1) {
+              this.reloadStage = 1;
+              audio.playReloadStage('in');
+            }
+            const p = (this.reloadTimer - 0.55) / 0.70;
+            rRoll = -0.58;
+            rPitch = 0.24;
+            magDrop = -0.18 * (1 - p);
+            leftHandY = -0.16 * (1 - p);
+          } else if (this.reloadTimer < 1.85) {
+            // Stage 3: Rack slide
+            if (this.reloadStage < 2) {
+              this.reloadStage = 2;
+              audio.playReloadStage('rack');
+            }
+            const p = (this.reloadTimer - 1.25) / 0.60;
+            const rackPulse = Math.sin(p * Math.PI);
+            rRoll = -0.58 * (1 - p);
+            rPitch = 0.24 * (1 - p) - 0.06 * rackPulse;
+            this.slideOffset = Math.max(this.slideOffset, 0.044 * rackPulse);
+            leftHandY = 0.08 * rackPulse;
+            leftHandZ = -0.02 + 0.04 * rackPulse;
+          } else {
+            this.reloading = false;
+            this.ammo = this.ammo > 0 ? this.magSize + 1 : this.magSize;
+          }
+          rDropY = -0.03 * Math.sin(Math.min(1, this.reloadTimer / 1.85) * Math.PI);
+        }
+
+        this.magazine.position.y = -0.075 + magDrop;
+        this.slide.position.z = this.slideOffset;
+        this.leftHand.position.set(0, leftHandY, leftHandZ);
+
+        // Organic breathing + walking bob + fear tremor when monster is near
+        const bobFreq = isSprinting ? 11.4 : 7.0;
+        const bobAmp = moveSpeed > 0.1 ? (isSprinting ? 0.015 : 0.0075) : 0.0014;
+        const bobX = Math.cos(t * bobFreq * 0.5) * bobAmp;
+        const bobY = Math.abs(Math.sin(t * bobFreq * 0.5)) * bobAmp * 1.15;
+
+        const tremorAmp = 0.00055 + proximity * 0.0028;
+        const tremorX = Math.sin(t * 27.3) * tremorAmp;
+        const tremorY = Math.cos(t * 31.7) * tremorAmp;
+
+        // Position gun in Free-Aim Deadzone space
+        this.pivot.position.set(
+          this.basePos.x + this.swayX + bobX + tremorX + aimYaw * 0.16,
+          this.basePos.y + this.swayY - bobY + tremorY + rDropY + aimPitch * 0.12,
+          this.basePos.z + this.recoilZ
+        );
+
+        this.pivot.rotation.order = 'YXZ';
+        this.pivot.rotation.y = aimYaw * 0.92 + this.swayX * 1.8;
+        this.pivot.rotation.x = aimPitch * 0.92 + this.recoilPitch + rPitch + (isSprinting ? -0.14 : 0);
+        this.pivot.rotation.z = rRoll - this.swayX * 2.2 - aimYaw * 0.25;
+
+        // Sync CLEAN Tactical Flashlight & Volumetric Beam with slight hand inertia lag
+        this.pivot.updateWorldMatrix(true, true);
+        this.flashlightAnchor.getWorldPosition(_v1);
+        this.flashlightAnchor.getWorldQuaternion(_q1);
+        _v2.copy(_fwd).applyQuaternion(_q1).normalize();
+        _v3.copy(_v1).addScaledVector(_v2, 8.0);
+
+        if (!this.lightInitialized) {
+          this.lightPosSmooth.copy(_v1);
+          this.lightTargetSmooth.copy(_v3);
+          this.lightInitialized = true;
+        } else {
+          const lag = Math.min(1, dt * 18.0);
+          this.lightPosSmooth.lerp(_v1, lag);
+          this.lightTargetSmooth.lerp(_v3, Math.min(1, dt * 14.0));
+        }
+
+        this.flashlight.position.copy(this.lightPosSmooth);
+        this.flashlight.target.position.copy(this.lightTargetSmooth);
+        this.flashlight.target.updateMatrixWorld();
+
+        this.volBeam.position.copy(this.lightPosSmooth);
+        this.volBeam.lookAt(this.lightTargetSmooth);
+      }
+    }
+
+    // =========================================================================
+    // 7. ANALOG HORROR MONSTER (PROCEDURAL SILHOUETTE, TWITCH RIG & AI)
+    // =========================================================================
+    class HorrorEntity {
+      constructor(scene, world) {
+        this.scene = scene;
+        this.world = world;
+        this.hitMeshes = [];
+
+        this.root = new THREE.Group();
+        scene.add(this.root);
+
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0x101112, roughness: 0.92, metalness: 0.06 });
+        const spineMat = new THREE.MeshStandardMaterial({ color: 0x1a1c1b, roughness: 0.88, metalness: 0.08 });
+        const faceMaps = createMonsterFaceMaps();
+        const headMat = new THREE.MeshStandardMaterial({
+          map: faceMaps.map,
+          bumpMap: faceMaps.bumpMap,
+          bumpScale: 0.045,
+          roughness: 0.78,
+          metalness: 0.02
+        });
+
+        // Articulated Pelvis -> Hunched Spine -> Elongated Neck -> Grotesque Head
+        this.pelvis = new THREE.Group();
+        this.pelvis.position.y = 1.24;
+        this.root.add(this.pelvis);
+
+        const pelvisMesh = this.addHitPart(new THREE.CylinderGeometry(0.11, 0.09, 0.24, 8), skinMat, 'torso');
+        this.pelvis.add(pelvisMesh);
+
+        this.spineLower = new THREE.Group();
+        this.spineLower.position.y = 0.12;
+        this.pelvis.add(this.spineLower);
+
+        const abdomen = this.addHitPart(new THREE.CylinderGeometry(0.10, 0.075, 0.42, 8), skinMat, 'torso');
+        abdomen.position.y = 0.21;
+        this.spineLower.add(abdomen);
+
+        this.spineUpper = new THREE.Group();
+        this.spineUpper.position.y = 0.42;
+        this.spineLower.add(this.spineUpper);
+
+        const ribcage = this.addHitPart(new THREE.CylinderGeometry(0.19, 0.10, 0.46, 9), skinMat, 'torso');
+        ribcage.position.y = 0.23;
+        ribcage.scale.set(1.18, 1.0, 0.72);
+        this.spineUpper.add(ribcage);
+
+        // Jagged asymmetric protruding bone / dry tendril silhouettes along spine & shoulders
+        const spikeGeo = new THREE.ConeGeometry(0.022, 0.36, 5);
+        for (let i = 0; i < 11; i++) {
+          const sp = new THREE.Mesh(spikeGeo, spineMat);
+          const side = (i % 2 === 0 ? 1 : -1);
+          const h = 0.08 + (i / 11) * 0.46;
+          sp.position.set(side * (0.04 + hash2D(i, 2.1) * 0.16), h, -0.09 - hash2D(i, 5.4) * 0.04);
+          sp.rotation.set(-0.65 - hash2D(i, 7.2) * 0.5, 0, side * (0.35 + hash2D(i, 3.8) * 0.75));
+          sp.scale.set(0.7 + hash2D(i, 1.2) * 0.8, 0.65 + hash2D(i, 8.3) * 1.15, 0.7);
+          sp.castShadow = true;
+          this.spineUpper.add(sp);
+        }
+
+        // Unnaturally elongated neck & grotesque pale face head
+        this.neck = new THREE.Group();
+        this.neck.position.set(0, 0.46, 0.04);
+        this.spineUpper.add(this.neck);
+
+        const neckMesh = this.addHitPart(new THREE.CylinderGeometry(0.048, 0.062, 0.24, 8), skinMat, 'head');
+        neckMesh.position.y = 0.11;
+        this.neck.add(neckMesh);
+
+        this.headGroup = new THREE.Group();
+        this.headGroup.position.set(0, 0.25, 0.03);
+        this.neck.add(this.headGroup);
+
+        // Elongated skull oriented so UV center (x=0.5) faces +Z (front of monster)
+        const skullGeo = new THREE.SphereGeometry(0.155, 18, 16);
+        skullGeo.scale(0.84, 1.48, 0.92);
+        skullGeo.rotateY(-Math.PI * 0.5);
+        const skull = this.addHitPart(skullGeo, headMat, 'head');
+        skull.position.y = 0.04;
+        this.headGroup.add(skull);
+
+        // Unnaturally elongated multi-jointed asymmetrical arms
+        this.arms = [];
+        for (const side of [-1, 1]) {
+          const shoulder = new THREE.Group();
+          shoulder.position.set(side * 0.23, 0.40 + (side > 0 ? 0.03 : -0.02), 0.01);
+          this.spineUpper.add(shoulder);
+
+          const upperArm = this.addHitPart(new THREE.CylinderGeometry(0.034, 0.026, 0.64, 7), skinMat, 'limb');
+          upperArm.position.y = -0.32;
+          shoulder.add(upperArm);
+
+          const elbow = new THREE.Group();
+          elbow.position.y = -0.64;
+          shoulder.add(elbow);
+
+          const foreArm = this.addHitPart(new THREE.CylinderGeometry(0.025, 0.018, 0.68, 7), skinMat, 'limb');
+          foreArm.position.y = -0.34;
+          elbow.add(foreArm);
+
+          // Long skeletal claw fingers
+          for (let f = -1; f <= 1; f++) {
+            const finger = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.22, 4), spineMat);
+            finger.position.set(f * 0.018, -0.76, 0.02);
+            finger.rotation.x = Math.PI + 0.22;
+            elbow.add(finger);
+          }
+
+          this.arms.push({ shoulder, elbow, side });
+        }
+
+        // Tall spindly legs
+        this.legs = [];
+        for (const side of [-1, 1]) {
+          const hip = new THREE.Group();
+          hip.position.set(side * 0.11, -0.08, 0);
+          this.pelvis.add(hip);
+
+          const thigh = this.addHitPart(new THREE.CylinderGeometry(0.044, 0.032, 0.64, 7), skinMat, 'limb');
+          thigh.position.y = -0.32;
+          hip.add(thigh);
+
+          const knee = new THREE.Group();
+          knee.position.y = -0.64;
+          hip.add(knee);
+
+          const shin = this.addHitPart(new THREE.CylinderGeometry(0.030, 0.020, 0.62, 7), skinMat, 'limb');
+          shin.position.y = -0.31;
+          knee.add(shin);
+
+          this.legs.push({ hip, knee, side });
+        }
+
+        // AI State Machine
+        this.state = 'STALK'; // STALK | FREEZE | CREEP | FLINCH | LUNGE | RETREAT
+        this.stateTimer = 0;
+        this.hp = 100;
+        this.gaitPhase = 0;
+        this.twitchTimer = 0;
+        this.twitchHeadZ = 0;
+        this.twitchHeadX = 0;
+        this.flinchForce = 0;
+        this.flinchZone = 'torso';
+        this.path = [];
+        this.pathTimer = 0;
+        this.attackCooldown = 0;
+        this.freezeCooldown = 0;
+
+        this.reset();
+      }
+
+      addHitPart(geo, mat, hitZone) {
+        const m = new THREE.Mesh(geo, mat);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData.materialType = 'flesh';
+        m.userData.hitZone = hitZone;
+        this.hitMeshes.push(m);
+        return m;
+      }
+
+      reset() {
+        this.world.gridToWorld(5, 1, this.root.position);
+        this.root.position.y = 0;
+        this.root.rotation.set(0, 0, 0);
+        this.state = 'STALK';
+        this.stateTimer = 0;
+        this.hp = 100;
+        this.flinchForce = 0;
+        this.path = [];
+        this.pathTimer = 0;
+        this.attackCooldown = 0;
+        this.freezeCooldown = 0;
+      }
+
+      onShot(zone, hitPoint, bulletDir, audio) {
+        const dmg = zone === 'head' ? 32 : (zone === 'torso' ? 16 : 10);
+        this.hp -= dmg;
+        this.flinchForce = 1.0;
+        this.flinchZone = zone;
+
+        if (this.hp <= 0) {
+          // Severely repelled: staggers violently and retreats into the far dark corridors to re-stalk
+          this.hp = 100;
+          this.state = 'RETREAT';
+          this.stateTimer = 4.2;
+          this.pathTimer = 0;
+        } else {
+          this.state = 'FLINCH';
+          this.stateTimer = zone === 'head' ? 0.65 : 0.42;
+        }
+      }
+
+      // BFS Grid Pathfinding through hospital corridors
+      computePath(targetWorldPos) {
+        const start = this.world.worldToGrid(this.root.position.x, this.root.position.z);
+        const goal = this.world.worldToGrid(targetWorldPos.x, targetWorldPos.z);
+        if (start.x === goal.x && start.z === goal.z) {
+          this.path = [];
+          return;
+        }
+
+        const cols = this.world.cols;
+        const rows = this.world.rows;
+        const visited = new Uint8Array(cols * rows);
+        const parent = new Int16Array(cols * rows).fill(-1);
+        const queue = [];
+
+        const sIdx = start.z * cols + start.x;
+        const gIdx = goal.z * cols + goal.x;
+        visited[sIdx] = 1;
+        queue.push(sIdx);
+
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        let found = false;
+
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          if (cur === gIdx) {
+            found = true;
+            break;
+          }
+          const cx = cur % cols;
+          const cz = (cur - cx) / cols;
+          for (let d = 0; d < 4; d++) {
+            const nx = cx + dirs[d][0];
+            const nz = cz + dirs[d][1];
+            if (!this.world.isWalkable(nx, nz)) continue;
+            const nIdx = nz * cols + nx;
+            if (!visited[nIdx]) {
+              visited[nIdx] = 1;
+              parent[nIdx] = cur;
+              queue.push(nIdx);
+            }
+          }
+        }
+
+        this.path = [];
+        if (found) {
+          let cur = gIdx;
+          while (cur !== -1 && cur !== sIdx) {
+            const gx = cur % cols;
+            const gz = (cur - gx) / cols;
+            this.path.push(this.world.gridToWorld(gx, gz));
+            cur = parent[cur];
+          }
+          this.path.reverse();
+        }
+      }
+
+      pickRetreatPoint(playerPos) {
+        let bestX = 5, bestZ = 1, bestDist = -1;
+        for (let gz = 1; gz < this.world.rows - 1; gz++) {
+          for (let gx = 1; gx < this.world.cols - 1; gx++) {
+            if (!this.world.isWalkable(gx, gz)) continue;
+            this.world.gridToWorld(gx, gz, _v8);
+            const d = _v8.distanceToSquared(playerPos);
+            if (d > bestDist) {
+              bestDist = d;
+              bestX = gx;
+              bestZ = gz;
+            }
+          }
+        }
+        return this.world.gridToWorld(bestX, bestZ);
+      }
+
+      update(dt, t, playerPos, lightPos, lightDir, flashlightOn, audio, onDamagePlayer) {
+        this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+        this.freezeCooldown = Math.max(0, this.freezeCooldown - dt);
+        this.flinchForce = Math.max(0, this.flinchForce - dt * 2.8);
+
+        // Vector from player to monster chest
+        _v1.set(this.root.position.x, 1.55, this.root.position.z);
+        _v2.copy(_v1).sub(playerPos);
+        const dist = _v2.length();
+        const proximity = THREE.MathUtils.clamp(1.0 - (dist - 1.5) / 14.0, 0, 1);
+
+        // Check if caught directly in flashlight cone + line-of-sight
+        let illuminated = false;
+        if (flashlightOn && dist < 17.0) {
+          _v3.copy(_v1).sub(lightPos).normalize();
+          const cosAng = _v3.dot(lightDir);
+          if (cosAng > Math.cos(Math.PI * 0.19)) {
+            _raycaster.set(lightPos, _v3);
+            _raycaster.near = 0.2;
+            _raycaster.far = dist - 0.3;
+            const blockHits = _raycaster.intersectObjects(this.world.shootables, false);
+            if (blockHits.length === 0) illuminated = true;
+          }
+        }
+
+        // State Transitions
+        this.stateTimer -= dt;
+        if (this.state === 'FLINCH') {
+          if (this.stateTimer <= 0) {
+            this.state = dist < 5.5 ? 'LUNGE' : 'CREEP';
+            this.stateTimer = 2.4;
+          }
+        } else if (this.state === 'RETREAT') {
+          if (this.stateTimer <= 0 || dist > 16.5) {
+            this.state = 'STALK';
+            this.stateTimer = 3.0;
+          }
+        } else if (this.state === 'FREEZE') {
+          if (this.stateTimer <= 0) {
+            this.freezeCooldown = 5.5;
+            if (dist < 7.2) {
+              this.state = 'LUNGE';
+              this.stateTimer = 2.6;
+              audio.playMonsterLunge(this.root.position);
+            } else {
+              this.state = 'CREEP';
+              this.stateTimer = 3.8;
+            }
+          }
+        } else if (this.state === 'LUNGE') {
+          if (dist < 1.38 && this.attackCooldown <= 0) {
+            this.attackCooldown = 1.65;
+            onDamagePlayer(36);
+            this.state = 'RETREAT';
+            this.stateTimer = 2.6;
+            this.pathTimer = 0;
+          } else if (this.stateTimer <= 0 || dist > 11.0) {
+            this.state = 'STALK';
+            this.stateTimer = 2.5;
+          }
+        } else {
+          // STALK or CREEP
+          if (illuminated && this.freezeCooldown <= 0 && dist < 13.5 && dist > 2.4) {
+            this.state = 'FREEZE';
+            this.stateTimer = 1.05 + Math.random() * 0.75;
+            audio.playMonsterJointCrack(this.root.position);
+          } else if (dist < 4.6) {
+            this.state = 'LUNGE';
+            this.stateTimer = 2.8;
+            audio.playMonsterLunge(this.root.position);
+          } else if (illuminated && this.state === 'STALK') {
+            this.state = 'CREEP';
+            this.stateTimer = 3.2;
+          } else if (!illuminated && this.state === 'CREEP' && this.stateTimer <= 0) {
+            this.state = 'STALK';
+          }
+        }
+
+        // Movement & Pathfinding
+        let speed = 0;
+        let moveTarget = playerPos;
+        if (this.state === 'STALK') speed = 1.65;
+        else if (this.state === 'CREEP') speed = 1.25;
+        else if (this.state === 'LUNGE') speed = 4.15;
+        else if (this.state === 'RETREAT') {
+          speed = 3.4;
+          moveTarget = this.pickRetreatPoint(playerPos);
+        }
+
+        this.pathTimer -= dt;
+        if (this.pathTimer <= 0 && speed > 0) {
+          this.pathTimer = 0.55;
+          this.computePath(moveTarget);
+        }
+
+        let moved = false;
+        if (speed > 0) {
+          let wp = moveTarget;
+          if (this.path.length > 0 && (dist > 3.0 || this.state === 'RETREAT')) {
+            wp = this.path[0];
+            const wpDx = wp.x - this.root.position.x;
+            const wpDz = wp.z - this.root.position.z;
+            if (wpDx * wpDx + wpDz * wpDz < 0.45) {
+              this.path.shift();
+              wp = this.path.length > 0 ? this.path[0] : moveTarget;
+            }
+          }
+
+          const dx = wp.x - this.root.position.x;
+          const dz = wp.z - this.root.position.z;
+          const len = Math.hypot(dx, dz);
+          if (len > 0.05) {
+            // Subtle staccato hesitation during CREEP for unnatural movement
+            const jerkMult = this.state === 'CREEP' ? (0.45 + 0.85 * Math.pow(Math.sin(t * 4.8) * 0.5 + 0.5, 2.0)) : 1.0;
+            this.root.position.x += (dx / len) * speed * jerkMult * dt;
+            this.root.position.z += (dz / len) * speed * jerkMult * dt;
+            const targetYaw = Math.atan2(dx, dz);
+            const diff = Math.atan2(Math.sin(targetYaw - this.root.rotation.y), Math.cos(targetYaw - this.root.rotation.y));
+            this.root.rotation.y += diff * Math.min(1, dt * 7.5);
+            moved = true;
+          }
+        } else {
+          // Face player directly while frozen/staring
+          const dx = playerPos.x - this.root.position.x;
+          const dz = playerPos.z - this.root.position.z;
+          const targetYaw = Math.atan2(dx, dz);
+          const diff = Math.atan2(Math.sin(targetYaw - this.root.rotation.y), Math.cos(targetYaw - this.root.rotation.y));
+          this.root.rotation.y += diff * Math.min(1, dt * 5.0);
+        }
+
+        // Procedural Jerky / Twitching Joint Animation
+        this.twitchTimer -= dt;
+        if (this.twitchTimer <= 0) {
+          this.twitchTimer = this.state === 'FREEZE' ? (0.04 + Math.random() * 0.08) : (0.14 + Math.random() * 0.35);
+          if (this.state === 'FREEZE') {
+            // Sudden unnatural 70–85° head tilt + rapid micro-twitches when caught in beam
+            const tiltSign = Math.sin(t * 0.7) >= 0 ? 1 : -1;
+            this.twitchHeadZ = tiltSign * (1.22 + Math.random() * 0.24);
+            this.twitchHeadX = (Math.random() - 0.5) * 0.25;
+          } else {
+            this.twitchHeadZ = (Math.random() - 0.5) * 0.75;
+            this.twitchHeadX = (Math.random() - 0.5) * 0.32;
+          }
+        }
+
+        if (moved) this.gaitPhase += dt * (speed * 2.55);
+        // Quantized steppy gait overlay for uncanny stop-motion feel
+        const quantPhase = this.state === 'CREEP'
+          ? Math.floor(this.gaitPhase * 3.5) / 3.5 + (this.gaitPhase % (1 / 3.5)) * 0.35
+          : this.gaitPhase;
+
+        const stride = moved ? Math.min(0.68, speed * 0.22) : 0.02;
+
+        // Hunched spine + breathing + physical hit flinch snap-back
+        const flinchKick = this.flinchForce * (this.flinchZone === 'head' ? -0.58 : -0.34);
+        this.pelvis.position.y = 1.24 + Math.abs(Math.sin(quantPhase)) * 0.065;
+        this.spineLower.rotation.x = 0.24 + Math.sin(t * 2.4) * 0.04 + flinchKick * 0.5;
+        this.spineLower.rotation.z = Math.sin(quantPhase) * 0.10;
+        this.spineUpper.rotation.x = 0.28 + flinchKick;
+        this.spineUpper.rotation.z = Math.cos(quantPhase) * 0.08 + (this.state === 'FREEZE' ? this.twitchHeadZ * 0.14 : 0);
+
+        // Neck & Head unnatural twitching
+        const headLerp = this.state === 'FREEZE' ? 22.0 : 11.0;
+        this.headGroup.rotation.z = THREE.MathUtils.lerp(this.headGroup.rotation.z, this.twitchHeadZ, Math.min(1, dt * headLerp));
+        this.headGroup.rotation.x = THREE.MathUtils.lerp(
+          this.headGroup.rotation.x,
+          -0.32 + this.twitchHeadX + flinchKick * 1.1,
+          Math.min(1, dt * headLerp)
+        );
+        this.neck.rotation.y = Math.sin(t * 16.0) * (this.state === 'FREEZE' ? 0.12 : 0.03);
+
+        // Phase-offset Legs
+        for (let i = 0; i < 2; i++) {
+          const l = this.legs[i];
+          const ph = quantPhase + (i === 1 ? Math.PI : 0);
+          l.hip.rotation.x = Math.sin(ph) * stride;
+          l.knee.rotation.x = Math.max(0, -Math.cos(ph)) * stride * 1.35 + 0.12;
+        }
+
+        // Elongated Asymmetrical Arms
+        for (let i = 0; i < 2; i++) {
+          const a = this.arms[i];
+          const ph = quantPhase + (i === 0 ? Math.PI : 0);
+          const reach = this.state === 'LUNGE' ? -1.15 : -0.22;
+          a.shoulder.rotation.x = reach + Math.sin(ph) * stride * 0.75 + (a.side > 0 ? 0.14 : -0.08);
+          a.shoulder.rotation.z = a.side * (0.16 + Math.sin(t * 3.1 + i) * 0.08);
+          a.elbow.rotation.x = -0.35 - Math.abs(Math.cos(ph)) * 0.42;
+        }
+
+        // Compute Bodycam RF Glitch / Interference intensity
+        let glitch = 0;
+        if (illuminated) {
+          glitch = THREE.MathUtils.clamp(0.18 + proximity * 0.72, 0, 0.95);
+        } else if (dist < 5.5) {
+          glitch = THREE.MathUtils.clamp((1.0 - dist / 5.5) * 0.52, 0, 0.55);
+        }
+
+        return { proximity, glitch, illuminated, dist };
+      }
+    }
+
+    // =========================================================================
+    // 8. MAIN GAME CONTROLLER (BODYCAM RIG, MICRO-DUST SHADER & LOOP)
+    // =========================================================================
+    class BodycamHorrorGame {
+      constructor() {
+        this.canvas = document.getElementById('game-canvas');
+        this.osdEl = document.getElementById('hud-osd');
+        this.osdLabelEl = document.getElementById('osd-label');
+        this.osdTimeEl = document.getElementById('osd-time');
+        this.staticCanvas = document.getElementById('static-canvas');
+        this.staticCtx = this.staticCanvas.getContext('2d');
+        this.startOverlay = document.getElementById('start-overlay');
+        this.pauseOverlay = document.getElementById('pause-overlay');
+        this.deathOverlay = document.getElementById('death-overlay');
+
+        // Renderer (Pixel ratio capped at 1.5, PCFSoftShadowMap)
+        const pr = Math.min(window.devicePixelRatio || 1, 1.5);
+        this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
+        this.renderer.setPixelRatio(pr);
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+        // Scene & Oppressive Darkness
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x020302);
+        this.scene.fog = new THREE.FogExp2(0x030403, 0.115);
+
+        // Near-zero ambient light
+        this.scene.add(new THREE.AmbientLight(0x161a18, 0.14));
+
+        // Bodycam Camera (FOV 84°)
+        this.camera = new THREE.PerspectiveCamera(84, window.innerWidth / window.innerHeight, 0.05, 45);
+        this.camera.rotation.order = 'YXZ';
+        this.scene.add(this.camera);
+
+        // Post-Processing Pipeline (Mode A Bodycam / Mode B VHS)
+        this.composer = new EffectComposer(this.renderer);
+        this.composer.setPixelRatio(pr);
+        this.composer.setSize(window.innerWidth, window.innerHeight);
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+        this.camPass = new ShaderPass(DualCamShader);
+        this.camPass.uniforms.uResolution.value.set(window.innerWidth * pr, window.innerHeight * pr);
+        this.composer.addPass(this.camPass);
+
+        // Systems
+        this.audio = new AudioEngine();
+        this.world = new HospitalWorld(this.scene);
+        this.destruction = new DestructionSystem(this.scene);
+        this.weapon = new WeaponSystem(this.scene, this.camera);
+        this.monster = new HorrorEntity(this.scene, this.world);
+
+        // Cone-Only Microscopic Dust Motes (~2,200 particles, 1.0–2.8px)
+        this.buildMicroDustMotes(pr);
+
+        // Game & Bodycam Rig State
+        this.isPlaying = false;
+        this.isDead = false;
+        this.playerHP = 100;
+        this.damageFlash = 0;
+        this.vhsMode = false;
+        this.vhsMix = 0;
+        this.tapeSeconds = 0;
+
+        this.playerPos = new THREE.Vector3();
+        this.camYaw = 0;
+        this.camPitch = 0;
+        this.aimYaw = 0;
+        this.aimPitch = 0;
+        this.deadzoneYaw = 0.14;
+        this.deadzonePitch = 0.095;
+        this.camRoll = 0;
+        this.hitShake = 0;
+        this.headBobPhase = 0;
+        this.stepSoundFlag = false;
+        this.mouseDX = 0;
+        this.mouseDY = 0;
+
+        this.keys = { w: false, a: false, s: false, d: false, shift: false };
+        this.clock = new THREE.Clock();
+        this.elapsed = 0;
+        this.clockTick = 0;
+
+        this.resetPlayer();
+        this.bindEvents();
+        this.updateOSDClock();
+
+        this.animate = this.animate.bind(this);
+        this.animate();
+      }
+
+      buildMicroDustMotes(pixelRatio) {
+        const count = 2200;
+        const positions = new Float32Array(count * 3);
+        const seeds = new Float32Array(count * 3);
+
+        for (let i = 0; i < count; i++) {
+          positions[i * 3] = (Math.random() - 0.5) * 10.0;
+          positions[i * 3 + 1] = Math.random() * (WALL_HEIGHT - 0.15);
+          positions[i * 3 + 2] = (Math.random() - 0.5) * 10.0;
+
+          seeds[i * 3] = Math.random() * Math.PI * 2; // phase
+          seeds[i * 3 + 1] = 0.55 + Math.random() * 0.9; // drift speed
+          seeds[i * 3 + 2] = Math.random(); // size seed
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
+
+        this.dustMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uPlayerPos: { value: new THREE.Vector3() },
+            uLightPos: { value: new THREE.Vector3() },
+            uLightDir: { value: new THREE.Vector3(0, 0, -1) },
+            uLightCosOuter: { value: Math.cos(this.weapon.flashlightAngle) },
+            uLightCosInner: { value: Math.cos(this.weapon.flashlightAngle * 0.45) },
+            uLightRange: { value: this.weapon.flashlightRange },
+            uFlashlightOn: { value: 1.0 },
+            uPixelRatio: { value: pixelRatio }
+          },
+          vertexShader: /* glsl */ `
+            attribute vec3 aSeed;
+            uniform float uTime;
+            uniform vec3 uPlayerPos;
+            uniform vec3 uLightPos;
+            uniform vec3 uLightDir;
+            uniform float uLightCosOuter;
+            uniform float uLightCosInner;
+            uniform float uLightRange;
+            uniform float uFlashlightOn;
+            uniform float uPixelRatio;
+            varying float vAlpha;
+
+            void main() {
+              // Gentle air-current drift wrapped seamlessly around the player
+              vec3 drift = vec3(
+                sin(uTime * 0.26 * aSeed.y + aSeed.x) * 0.34 + uTime * 0.035 * (aSeed.z - 0.5),
+                cos(uTime * 0.19 * aSeed.y + aSeed.x * 1.6) * 0.20 - uTime * 0.022 * aSeed.y,
+                sin(uTime * 0.24 * aSeed.y + aSeed.x * 2.2) * 0.34 + uTime * 0.035 * (0.5 - aSeed.z)
+              );
+
+              vec3 rel = position + drift - vec3(uPlayerPos.x, 0.0, uPlayerPos.z);
+              rel.x = mod(rel.x + 5.0, 10.0) - 5.0;
+              rel.z = mod(rel.z + 5.0, 10.0) - 5.0;
+              rel.y = mod(position.y + drift.y, 3.25) + 0.05;
+
+              vec3 worldPos = vec3(uPlayerPos.x + rel.x, rel.y, uPlayerPos.z + rel.z);
+
+              // Strict flashlight cone test (alpha = 0.0 outside the beam)
+              vec3 toMote = worldPos - uLightPos;
+              float dist = length(toMote);
+              vec3 moteDir = toMote / max(dist, 0.0001);
+              float cosAng = dot(moteDir, normalize(uLightDir));
+
+              float coneMask = smoothstep(uLightCosOuter, uLightCosInner, cosAng);
+              float rangeFade = (1.0 - smoothstep(2.2, min(14.5, uLightRange), dist)) * smoothstep(0.15, 0.85, dist);
+
+              vec4 mvPos = viewMatrix * vec4(worldPos, 1.0);
+              float camDist = -mvPos.z;
+
+              // Near-camera fade-out within 0.65m so no large dots ever cross the lens
+              float nearFade = smoothstep(0.32, 0.65, camDist);
+
+              // Delicate air glint
+              float glint = 0.52 + 0.48 * sin(uTime * (1.7 + aSeed.y * 2.1) + aSeed.x * 5.0);
+
+              vAlpha = coneMask * rangeFade * nearFade * glint * uFlashlightOn * 0.42;
+
+              // Microscopic screen size strictly clamped to 1.0 - 2.8px
+              float rawSize = (1.1 + aSeed.z * 1.4) * uPixelRatio * (3.0 / max(camDist, 1.0));
+              gl_PointSize = clamp(rawSize, 1.0, 2.8 * uPixelRatio);
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: /* glsl */ `
+            varying float vAlpha;
+            void main() {
+              if (vAlpha <= 0.002) discard;
+              float d = length(gl_PointCoord - vec2(0.5));
+              if (d > 0.5) discard;
+              float soft = 1.0 - smoothstep(0.12, 0.5, d);
+              gl_FragColor = vec4(0.85, 0.86, 0.82, soft * vAlpha);
+            }
+          `,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+
+        this.dustPoints = new THREE.Points(geo, this.dustMat);
+        this.dustPoints.frustumCulled = false;
+        this.scene.add(this.dustPoints);
+      }
+
+      resetPlayer() {
+        this.world.gridToWorld(5, 11, this.playerPos);
+        this.playerPos.y = 1.56; // realistic chest/collar bodycam mount height
+        this.camYaw = 0;
+        this.camPitch = 0;
+        this.aimYaw = 0;
+        this.aimPitch = 0;
+        this.playerHP = 100;
+        this.damageFlash = 0;
+        this.hitShake = 0;
+        this.isDead = false;
+        this.weapon.ammo = this.weapon.magSize + 1;
+        this.weapon.reloading = false;
+        this.monster.reset();
+        this.staticCanvas.style.opacity = '0';
+      }
+
+      toggleCamMode() {
+        this.vhsMode = !this.vhsMode;
+        this.audio.playClick(this.vhsMode ? 1220 : 1680, 0.13);
+        if (this.vhsMode) {
+          this.osdEl.classList.add('vhs-mode');
+          this.osdLabelEl.textContent = 'PLAY \u25B6  SP  98-10-14';
+        } else {
+          this.osdEl.classList.remove('vhs-mode');
+          this.osdLabelEl.textContent = 'REC   CAM-04';
+        }
+        this.updateOSDClock();
+      }
+
+      updateOSDClock() {
+        const pad = (n) => String(n).padStart(2, '0');
+        if (this.vhsMode) {
+          const s = Math.floor(this.tapeSeconds);
+          const hh = Math.floor(s / 3600);
+          const mm = Math.floor((s % 3600) / 60);
+          const ss = s % 60;
+          this.osdTimeEl.textContent = `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+        } else {
+          const now = new Date();
+          this.osdTimeEl.textContent =
+            `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ` +
+            `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+        }
+      }
+
+      onPlayerDamaged(amount) {
+        if (this.isDead) return;
+        this.playerHP -= amount;
+        this.damageFlash = 1.0;
+        this.hitShake = 0.24;
+        this.audio.playPlayerHit();
+
+        if (this.playerHP <= 0) {
+          this.isDead = true;
+          this.isPlaying = false;
+          if (document.pointerLockElement) document.exitPointerLock();
+          this.renderStaticBurst();
+          this.staticCanvas.style.opacity = '0.88';
+          setTimeout(() => {
+            this.staticCanvas.style.opacity = '0.18';
+            this.deathOverlay.classList.remove('hidden');
+          }, 520);
+        }
+      }
+
+      renderStaticBurst() {
+        const w = 240, h = 135;
+        this.staticCanvas.width = w;
+        this.staticCanvas.height = h;
+        const img = this.staticCtx.createImageData(w, h);
+        for (let i = 0; i < img.data.length; i += 4) {
+          const v = Math.random() * 220;
+          img.data[i] = v;
+          img.data[i + 1] = v;
+          img.data[i + 2] = v;
+          img.data[i + 3] = 255;
+        }
+        this.staticCtx.putImageData(img, 0, 0);
+      }
+
+      requestLock() {
+        this.audio.init(this.world.fluorescentPos);
+        try {
+          this.canvas.requestPointerLock();
+        } catch (err) {
+          console.warn('PointerLock request failed:', err);
+        }
+      }
+
+      bindEvents() {
+        this.startOverlay.addEventListener('click', () => this.requestLock());
+        this.pauseOverlay.addEventListener('click', () => this.requestLock());
+        this.deathOverlay.addEventListener('click', () => {
+          this.resetPlayer();
+          this.deathOverlay.classList.add('hidden');
+          this.requestLock();
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+          const locked = document.pointerLockElement === this.canvas;
+          if (locked) {
+            this.isPlaying = true;
+            this.startOverlay.classList.add('hidden');
+            this.pauseOverlay.classList.add('hidden');
+            this.deathOverlay.classList.add('hidden');
+            this.osdEl.classList.add('visible');
+          } else {
+            this.isPlaying = false;
+            this.keys.w = this.keys.a = this.keys.s = this.keys.d = this.keys.shift = false;
+            if (!this.isDead && this.startOverlay.classList.contains('hidden')) {
+              this.pauseOverlay.classList.remove('hidden');
+            }
+          }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (!this.isPlaying) return;
+          const dx = THREE.MathUtils.clamp(e.movementX, -120, 120);
+          const dy = THREE.MathUtils.clamp(e.movementY, -120, 120);
+          this.mouseDX += dx;
+          this.mouseDY += dy;
+
+          // Unrecord-style Free-Aim Deadzone: hands aim first, camera turns at deadzone edge
+          const sens = 0.00205;
+          this.aimYaw -= dx * sens;
+          this.aimPitch -= dy * sens;
+
+          if (this.aimYaw > this.deadzoneYaw) {
+            this.camYaw += (this.aimYaw - this.deadzoneYaw);
+            this.aimYaw = this.deadzoneYaw;
+          } else if (this.aimYaw < -this.deadzoneYaw) {
+            this.camYaw += (this.aimYaw + this.deadzoneYaw);
+            this.aimYaw = -this.deadzoneYaw;
+          }
+
+          if (this.aimPitch > this.deadzonePitch) {
+            this.camPitch += (this.aimPitch - this.deadzonePitch);
+            this.aimPitch = this.deadzonePitch;
+          } else if (this.aimPitch < -this.deadzonePitch) {
+            this.camPitch += (this.aimPitch + this.deadzonePitch);
+            this.aimPitch = -this.deadzonePitch;
+          }
+
+          this.camPitch = THREE.MathUtils.clamp(this.camPitch, -1.08, 1.08);
+        });
+
+        window.addEventListener('mousedown', (e) => {
+          if (!this.isPlaying || e.button !== 0) return;
+          const fired = this.weapon.tryFire(this.audio, this.destruction, this.world, this.monster);
+          if (fired) {
+            this.camPitch = Math.min(1.12, this.camPitch + 0.022);
+            this.hitShake = Math.max(this.hitShake, 0.055);
+          }
+        });
+
+        window.addEventListener('keydown', (e) => {
+          const c = e.code;
+          if (c === 'KeyW') this.keys.w = true;
+          if (c === 'KeyS') this.keys.s = true;
+          if (c === 'KeyA') this.keys.a = true;
+          if (c === 'KeyD') this.keys.d = true;
+          if (c === 'ShiftLeft' || c === 'ShiftRight') this.keys.shift = true;
+          if (this.isPlaying && c === 'KeyR') this.weapon.startReload(this.audio);
+          if (this.isPlaying && c === 'KeyF') this.weapon.toggleFlashlight(this.audio);
+          if (this.isPlaying && c === 'KeyV') this.toggleCamMode();
+        });
+
+        window.addEventListener('keyup', (e) => {
+          const c = e.code;
+          if (c === 'KeyW') this.keys.w = false;
+          if (c === 'KeyS') this.keys.s = false;
+          if (c === 'KeyA') this.keys.a = false;
+          if (c === 'KeyD') this.keys.d = false;
+          if (c === 'ShiftLeft' || c === 'ShiftRight') this.keys.shift = false;
+        });
+
+        window.addEventListener('resize', () => {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          const pr = Math.min(window.devicePixelRatio || 1, 1.5);
+          this.camera.aspect = w / h;
+          this.camera.updateProjectionMatrix();
+          this.renderer.setPixelRatio(pr);
+          this.renderer.setSize(w, h);
+          this.composer.setPixelRatio(pr);
+          this.composer.setSize(w, h);
+          this.camPass.uniforms.uResolution.value.set(w * pr, h * pr);
+          this.dustMat.uniforms.uPixelRatio.value = pr;
+        });
+      }
+
+      animate() {
+        requestAnimationFrame(this.animate);
+        const dt = Math.min(this.clock.getDelta(), 0.05);
+        this.elapsed += dt;
+        const t = this.elapsed;
+
+        if (this.isPlaying) this.tapeSeconds += dt;
+        this.clockTick += dt;
+        if (this.clockTick >= 0.5) {
+          this.clockTick = 0;
+          this.updateOSDClock();
+        }
+
+        // 1. Corridor Flickering Fluorescent Light
+        const flickerVal = this.world.updateFluorescent(dt, t);
+
+        // 2. Player Movement, Collisions & Weighty Bodycam Rig Motion
+        let moveSpeed = 0;
+        let strafeInput = 0;
+        const isSprinting = this.keys.shift && this.keys.w && !this.weapon.reloading;
+
+        if (this.isPlaying) {
+          const fwdIn = (this.keys.w ? 1 : 0) - (this.keys.s ? 1 : 0);
+          strafeInput = (this.keys.d ? 1 : 0) - (this.keys.a ? 1 : 0);
+
+          if (fwdIn !== 0 || strafeInput !== 0) {
+            const targetSpd = isSprinting ? 4.35 : 2.35;
+            const sinY = Math.sin(this.camYaw);
+            const cosY = Math.cos(this.camYaw);
+            _v1.set(-sinY * fwdIn + cosY * strafeInput, 0, -cosY * fwdIn - sinY * strafeInput).normalize();
+            this.playerPos.x += _v1.x * targetSpd * dt;
+            this.playerPos.z += _v1.z * targetSpd * dt;
+            this.world.resolvePlayerCollision(this.playerPos, 0.34);
+            moveSpeed = targetSpd;
+          }
+
+          // Subtle natural camera follow into deadzone when moving
+          if (moveSpeed > 0.1) {
+            this.camYaw += this.aimYaw * dt * 1.45;
+            this.aimYaw *= Math.max(0, 1 - dt * 1.45);
+          }
+        }
+
+        // Organic Multi-Frequency Bodycam Shake, Breathing & Footstep Head-Bob
+        const bobFreq = isSprinting ? 11.4 : 7.0;
+        let bobY = 0, bobX = 0;
+        if (moveSpeed > 0.1) {
+          this.headBobPhase += dt * bobFreq;
+          const sinStep = Math.sin(this.headBobPhase);
+          bobY = Math.abs(sinStep) * (isSprinting ? 0.068 : 0.036);
+          bobX = Math.cos(this.headBobPhase * 0.5) * (isSprinting ? 0.032 : 0.016);
+          if (sinStep < -0.82 && !this.stepSoundFlag) {
+            this.stepSoundFlag = true;
+            this.audio.playFootstep(isSprinting);
+          } else if (sinStep > -0.2) {
+            this.stepSoundFlag = false;
+          }
+        }
+
+        const breathY = Math.sin(t * 1.85) * 0.0085 + Math.sin(t * 3.7) * 0.003;
+        const orgShakePitch = (Math.sin(t * 2.3) * 0.0035 + Math.sin(t * 6.1) * 0.0014);
+        const orgShakeYaw = (Math.cos(t * 1.9) * 0.0032 + Math.sin(t * 5.4) * 0.0012);
+
+        this.hitShake = Math.max(0, this.hitShake - dt * 0.72);
+        const shakeX = (Math.random() - 0.5) * this.hitShake;
+        const shakeY = (Math.random() - 0.5) * this.hitShake;
+
+        const targetRoll = -strafeInput * 0.028 - THREE.MathUtils.clamp(this.mouseDX * 0.00075, -0.045, 0.045);
+        this.camRoll = THREE.MathUtils.lerp(this.camRoll, targetRoll, Math.min(1, dt * 8.5));
+
+        this.camera.position.set(
+          this.playerPos.x + bobX * Math.cos(this.camYaw),
+          this.playerPos.y + bobY + breathY,
+          this.playerPos.z - bobX * Math.sin(this.camYaw)
+        );
+        this.camera.rotation.set(
+          this.camPitch + orgShakePitch + shakeY,
+          this.camYaw + orgShakeYaw + shakeX,
+          this.camRoll + Math.sin(this.headBobPhase * 0.5) * (moveSpeed > 0.1 ? 0.014 : 0.002)
+        );
+
+        // 3. Monster AI & Proximity Feedback
+        this.weapon.getFlashlightWorldRay(_v4, _v5);
+        const mInfo = this.isPlaying
+          ? this.monster.update(
+              dt, t, this.playerPos, _v4, _v5, this.weapon.flashlightOn,
+              this.audio, (dmg) => this.onPlayerDamaged(dmg)
+            )
+          : { proximity: 0, glitch: 0, illuminated: false, dist: 20 };
+
+        // 4. Weapon, Hands & Clean Flashlight Update
+        this.weapon.update(
+          dt, t, this.aimYaw, this.aimPitch, moveSpeed, isSprinting,
+          this.mouseDX, this.mouseDY, mInfo.proximity, this.audio
+        );
+        this.mouseDX = 0;
+        this.mouseDY = 0;
+
+        // 5. Destruction Pools & Cone-Only Micro-Dust Uniforms
+        this.destruction.update(dt, this.camera, this.audio);
+        this.weapon.getFlashlightWorldRay(_v4, _v5);
+        this.dustMat.uniforms.uTime.value = t;
+        this.dustMat.uniforms.uPlayerPos.value.copy(this.playerPos);
+        this.dustMat.uniforms.uLightPos.value.copy(_v4);
+        this.dustMat.uniforms.uLightDir.value.copy(_v5);
+        this.dustMat.uniforms.uFlashlightOn.value = this.weapon.flashlightOn ? 1.0 : 0.0;
+
+        // 6. 3D Spatial Audio Update
+        this.camera.getWorldDirection(_v6);
+        this.audio.updateListener(this.camera.position, _v6, _up);
+        this.audio.updateContinuous(dt, this.monster.root.position, mInfo.proximity, mInfo.glitch, flickerVal, this.world.fluorescentAlive, isSprinting);
+
+        // 7. Smooth Mode A / B Post-Processing Uniforms & Render
+        this.vhsMix = THREE.MathUtils.lerp(this.vhsMix, this.vhsMode ? 1.0 : 0.0, Math.min(1, dt * 9.5));
+        this.damageFlash = Math.max(0, this.damageFlash - dt * 0.62);
+
+        this.camPass.uniforms.uTime.value = t;
+        this.camPass.uniforms.uVhsMix.value = this.vhsMix;
+        this.camPass.uniforms.uGlitch.value = mInfo.glitch;
+        this.camPass.uniforms.uDamage.value = this.damageFlash;
+        this.camPass.uniforms.uFlash.value = Math.max(0, this.weapon.flashTimer / 0.045);
+
+        this.composer.render();
+      }
+    }
+
+    window.onload = function () {
+      try {
+        window.__game = new BodycamHorrorGame();
+      } catch (err) {
+        console.error('Initialization failed:', err);
+      }
+    };
+  </script>
+</body>
+</html>
