@@ -180,8 +180,8 @@
   <!-- Start Screen -->
   <div id="start-overlay" class="overlay">
     <div class="overlay-tag">ARCHIVE // ST. JUDE ANNEX // WARD 04</div>
-    <div class="overlay-action">CLICK TO INITIALIZE CAM-04</div>
-    <div class="overlay-hints">
+    <div id="start-action" class="overlay-action">LOADING FEED...</div>
+    <div id="start-hints" class="overlay-hints">
       WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; Mouse Aim &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
     </div>
   </div>
@@ -200,6 +200,16 @@
     <div class="overlay-dead">NO SIGNAL // CAM-04 TERMINATED</div>
     <div class="overlay-action">CLICK TO REINITIALIZE FEED</div>
   </div>
+
+  <!-- Plain script: still runs when the game module cannot (CDN blocked, no WebGL) -->
+  <script>
+    window.addEventListener('load', () => setTimeout(() => {
+      if (window.__game) return;
+      document.getElementById('start-action').textContent = 'FEED INITIALIZATION FAILED';
+      document.getElementById('start-hints').textContent =
+        'Check the internet connection (three.js loads from unpkg.com) and WebGL support, then reload the page.';
+    }, 0));
+  </script>
 
   <script type="module">
     import * as THREE from 'three';
@@ -230,6 +240,18 @@
 
     const CELL_SIZE = 3.2;
     const WALL_HEIGHT = 3.4;
+
+    // Observation window opening cut through a wall cell
+    const WINDOW_SILL = 0.98;
+    const WINDOW_HEAD = 2.29;
+    const WINDOW_HALF_WIDTH = 0.73;
+
+    // Monster navigation: sub-cells per grid cell, and body clearance around colliders
+    const NAV_DIV = 24;
+    const NAV_STEP = CELL_SIZE / NAV_DIV;
+    const MONSTER_RADIUS = 0.3;
+    // Every point of an open nav cell keeps at least this clearance, so following a clear path is never pushed back
+    const MONSTER_BODY_RADIUS = MONSTER_RADIUS - NAV_STEP * 0.75;
 
     // Deterministic pseudo-random helper for consistent procedural textures
     function hash2D(x, y) {
@@ -1005,10 +1027,7 @@
       }
 
       init(fluorescentPos) {
-        if (this.initialized) {
-          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
-          return;
-        }
+        if (this.initialized) return;
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
           this.ctx = new AC();
@@ -1108,6 +1127,14 @@
         }
       }
 
+      suspend() {
+        if (this.ctx && this.ctx.state === 'running') this.ctx.suspend();
+      }
+
+      resume() {
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      }
+
       makePanner(pos) {
         const p = this.ctx.createPanner();
         p.panningModel = 'HRTF';
@@ -1135,10 +1162,14 @@
           l.upX.setTargetAtTime(up.x, t, 0.02);
           l.upY.setTargetAtTime(up.y, t, 0.02);
           l.upZ.setTargetAtTime(up.z, t, 0.02);
+        } else if (l.setPosition) {
+          // Browsers without AudioListener params (e.g. Firefox)
+          l.setPosition(pos.x, pos.y, pos.z);
+          l.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
         }
       }
 
-      updateContinuous(dt, monsterPos, proximity, glitch, flickerVal, fluorescentAlive, isSprinting) {
+      updateContinuous(dt, monsterPos, proximity, glitch, flickerVal, fluorescentAlive, isSprinting, isPlaying) {
         if (!this.initialized || !this.ctx) return;
         const t = this.ctx.currentTime;
 
@@ -1156,6 +1187,8 @@
         // RF Static Crackling when monster is near or illuminated
         const stLevel = glitch > 0.04 ? Math.min(0.24, glitch * 0.28) : 0.0;
         this.staticGain.gain.setTargetAtTime(stLevel, t, 0.03);
+
+        if (!isPlaying) return; // no breathing or joint cracks outside live play
 
         // Subtle player breathing (heavier under sprint or proximity)
         const stress = Math.min(1, proximity * 1.15 + (isSprinting ? 0.55 : 0));
@@ -1634,6 +1667,29 @@
         this.puffCursor = 0;
       }
 
+      // Clears every pooled effect back to its hidden state
+      reset() {
+        this.decalIdx = 0;
+        this.decalMesh.count = 0;
+        const pools = [
+          [this.casings, this.casingMesh],
+          [this.debris, this.debrisMesh],
+          [this.shards, this.shardMesh],
+          [this.sparks, this.sparkMesh],
+          [this.puffs, this.puffMesh]
+        ];
+        _m1.makeTranslation(0, -100, 0);
+        for (const [items, mesh] of pools) {
+          items.forEach((item, i) => {
+            item.active = false;
+            mesh.setMatrixAt(i, _m1);
+          });
+          mesh.instanceMatrix.needsUpdate = true;
+        }
+        this.casingCursor = this.debrisCursor = this.shardCursor = 0;
+        this.sparkCursor = this.puffCursor = 0;
+      }
+
       spawnDecal(point, normal) {
         const i = this.decalIdx % this.maxDecals;
         this.decalIdx++;
@@ -1905,7 +1961,7 @@
             continue;
           }
           p.pos.addScaledVector(p.vel, dt);
-          p.vel.multiplyScalar(0.94);
+          p.vel.multiplyScalar(Math.pow(0.94, dt * 60));
           const prog = p.age / p.maxAge;
           const sc = (p.startScale + (p.endScale - p.startScale) * prog) * (1.0 - prog * 0.65);
           _s1.set(sc, sc, sc);
@@ -1923,7 +1979,7 @@
       constructor(scene) {
         this.scene = scene;
         this.shootables = [];
-        this.colliders = []; // { minX, maxX, minZ, maxZ }
+        this.colliders = []; // rotated boxes: { x, z, halfW, halfD, cos, sin, tall }
         this.breakables = new Map(); // mesh.uuid -> breakable descriptor
 
         // 1 = Solid Wall, 0 = Walkable Floor
@@ -1945,6 +2001,9 @@
         ];
         this.rows = this.grid.length;
         this.cols = this.grid[0].length;
+
+        // Wall cells [gx, gz] between the corridor and the wards that hold an observation window
+        this.windowCells = [[4, 6], [6, 6], [4, 4], [6, 4]];
 
         // Shared procedural PBR materials
         const wallMaps = createConcreteWallMaps();
@@ -2016,6 +2075,22 @@
 
         this.buildArchitecture();
         this.buildPropsAndBreakables();
+        this.buildNavGrid(); // must run after every collider exists
+      }
+
+      // Restore everything the player can break
+      reset() {
+        for (const info of this.breakables.values()) {
+          if (!info.broken) continue;
+          info.broken = false;
+          info.hp = 1;
+          info.mesh.visible = true;
+          this.shootables.push(info.mesh);
+        }
+        this.fluorescentAlive = true;
+        this.fluorescentLight.visible = true;
+        this.flickerVal = 0.5;
+        this.flickerTimer = 0;
       }
 
       gridToWorld(gx, gz, out = new THREE.Vector3()) {
@@ -2023,25 +2098,31 @@
         return out;
       }
 
-      worldToGrid(wx, wz) {
-        return {
-          x: Math.round(wx / CELL_SIZE + 5),
-          z: Math.round(wz / CELL_SIZE + 11)
-        };
-      }
-
       isWalkable(gx, gz) {
         if (gz < 0 || gz >= this.rows || gx < 0 || gx >= this.cols) return false;
         return this.grid[gz][gx] === 0;
       }
 
-      addCollider(cx, cz, halfW, halfD) {
+      // rotY matches Object3D.rotation.y; tall colliders also block melee reach
+      addCollider(cx, cz, halfW, halfD, rotY = 0, tall = false) {
         this.colliders.push({
-          minX: cx - halfW,
-          maxX: cx + halfW,
-          minZ: cz - halfD,
-          maxZ: cz + halfD
+          x: cx,
+          z: cz,
+          halfW,
+          halfD,
+          cos: Math.cos(rotY),
+          sin: Math.sin(rotY),
+          tall
         });
+      }
+
+      // Squared distance from a floor point to a collider (0 when inside)
+      colliderDistanceSq(b, x, z) {
+        const dx = x - b.x;
+        const dz = z - b.z;
+        const ox = Math.max(0, Math.abs(dx * b.cos - dz * b.sin) - b.halfW);
+        const oz = Math.max(0, Math.abs(dx * b.sin + dz * b.cos) - b.halfD);
+        return ox * ox + oz * oz;
       }
 
       buildArchitecture() {
@@ -2100,14 +2181,12 @@
             if (!adjOpen) continue;
 
             this.gridToWorld(gx, gz, p);
-            const wall = new THREE.Mesh(wallGeo, this.wallMat);
-            wall.position.set(p.x, WALL_HEIGHT * 0.5, p.z);
-            wall.castShadow = true;
-            wall.receiveShadow = true;
-            wall.userData.materialType = 'concrete';
-            this.scene.add(wall);
-            this.shootables.push(wall);
-            this.addCollider(p.x, p.z, CELL_SIZE * 0.5, CELL_SIZE * 0.5);
+            if (this.windowCells.some(([wx, wz]) => wx === gx && wz === gz)) {
+              this.buildWindowWall(p);
+            } else {
+              this.addWallMesh(wallGeo, p.x, WALL_HEIGHT * 0.5, p.z);
+            }
+            this.addCollider(p.x, p.z, CELL_SIZE * 0.5, CELL_SIZE * 0.5, 0, true);
           }
         }
 
@@ -2121,6 +2200,49 @@
           pipe.userData.materialType = 'metal';
           this.scene.add(pipe);
           this.shootables.push(pipe);
+        }
+      }
+
+      addWallMesh(geo, x, y, z) {
+        const wall = new THREE.Mesh(geo, this.wallMat);
+        wall.position.set(x, y, z);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        wall.userData.materialType = 'concrete';
+        this.scene.add(wall);
+        this.shootables.push(wall);
+      }
+
+      // A wall cell built from sill, header and two side pillars, leaving a see-through opening along X
+      buildWindowWall(center) {
+        const half = CELL_SIZE * 0.5;
+        const pieces = [
+          // [bottomY, topY, minZ, maxZ]
+          [0, WINDOW_SILL, -WINDOW_HALF_WIDTH, WINDOW_HALF_WIDTH],
+          [WINDOW_HEAD, WALL_HEIGHT, -WINDOW_HALF_WIDTH, WINDOW_HALF_WIDTH],
+          [0, WALL_HEIGHT, -half, -WINDOW_HALF_WIDTH],
+          [0, WALL_HEIGHT, WINDOW_HALF_WIDTH, half]
+        ];
+        for (const [y0, y1, z0, z1] of pieces) {
+          const geo = new THREE.BoxGeometry(CELL_SIZE, y1 - y0, z1 - z0);
+          geo.translate(0, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+
+          // Re-project UVs from cell space so the texture lines up with neighbouring full walls
+          const pos = geo.attributes.position;
+          const nor = geo.attributes.normal;
+          const uv = geo.attributes.uv;
+          for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i) / CELL_SIZE;
+            const z = pos.getZ(i) / CELL_SIZE;
+            const v = pos.getY(i) / WALL_HEIGHT;
+            const nx = Math.round(nor.getX(i));
+            const ny = Math.round(nor.getY(i));
+            const nz = Math.round(nor.getZ(i));
+            if (nx !== 0) uv.setXY(i, 0.5 - nx * z, v);
+            else if (nz !== 0) uv.setXY(i, 0.5 + nz * x, v);
+            else uv.setXY(i, 0.5 + x, 0.5 - ny * z);
+          }
+          this.addWallMesh(geo, center.x, 0, center.z);
         }
       }
 
@@ -2169,11 +2291,11 @@
         this.scene.add(this.fluorescentLight);
 
         // 2) Weathered Iron Hospital Beds (some upright in rooms, one shoved askew in corridor)
-        this.spawnHospitalBed(3, 7, 0.15, false);
-        this.spawnHospitalBed(7, 7, -0.1, false);
-        this.spawnHospitalBed(3, 3, 0.42, false);
-        this.spawnHospitalBed(7, 3, -0.25, false);
-        this.spawnHospitalBed(5, 8, 1.18, true); // corridor obstacle
+        this.spawnHospitalBed(3, 7, 0.15);
+        this.spawnHospitalBed(7, 7, -0.1);
+        this.spawnHospitalBed(3, 3, 0.42);
+        this.spawnHospitalBed(7, 3, -0.25);
+        this.spawnHospitalBed(4.8, 8, 0.3); // corridor obstacle, passable on its +X side
 
         // 3) Tipped & Standing IV Stands
         this.spawnIVStand(4.7, 9.2, true);
@@ -2188,10 +2310,10 @@
         this.spawnAjarDoor(5.52, 3.0, -0.45);
 
         // 5) Breakable Glass Observation Windows between corridor & patient wards
-        this.spawnBreakableWindow(4.48, 6.0);
-        this.spawnBreakableWindow(5.52, 6.0);
-        this.spawnBreakableWindow(4.48, 4.0);
-        this.spawnBreakableWindow(5.52, 4.0);
+        for (const [gx, gz] of this.windowCells) {
+          // Pane sits just inside the corridor-side face of its opening
+          this.spawnBreakableWindow(gx < 5 ? gx + 0.48 : gx - 0.48, gz);
+        }
 
         // 6) Old CRT Medical Monitors on Metal Carts (breakable glass + sparks)
         this.spawnCRTCart(5.36, 9.6, -0.4);
@@ -2225,7 +2347,7 @@
         }
       }
 
-      spawnHospitalBed(gx, gz, rotY, addBlockCollider) {
+      spawnHospitalBed(gx, gz, rotY) {
         const g = new THREE.Group();
         const p = this.gridToWorld(gx, gz);
         g.position.set(p.x, 0, p.z);
@@ -2270,11 +2392,7 @@
         this.shootables.push(matt);
 
         this.scene.add(g);
-        if (addBlockCollider) {
-          this.addCollider(p.x, p.z, 0.62, 0.62);
-        } else {
-          this.addCollider(p.x, p.z, 0.52, 0.92);
-        }
+        this.addCollider(p.x, p.z, 0.48, 1.03, rotY);
       }
 
       spawnIVStand(gx, gz, tipped) {
@@ -2325,6 +2443,11 @@
         pivot.add(handle);
 
         this.scene.add(pivot);
+        this.addCollider(
+          pivot.position.x + Math.sin(openAngle) * 0.52,
+          pivot.position.z + Math.cos(openAngle) * 0.52,
+          0.035, 0.525, openAngle, true
+        );
       }
 
       spawnBreakableWindow(gx, gz) {
@@ -2392,7 +2515,7 @@
         });
 
         this.scene.add(g);
-        this.addCollider(p.x, p.z, 0.38, 0.38);
+        this.addCollider(p.x, p.z, 0.31, 0.26, rotY);
       }
 
       spawnBottleTable(gx, gz) {
@@ -2404,7 +2527,7 @@
         table.userData.materialType = 'metal';
         this.scene.add(table);
         this.shootables.push(table);
-        this.addCollider(p.x, p.z, 0.52, 0.3);
+        this.addCollider(p.x, p.z, 0.475, 0.24);
 
         const bottleGeo = new THREE.CylinderGeometry(0.032, 0.038, 0.19, 8);
         const bottleMat = new THREE.MeshStandardMaterial({
@@ -2461,25 +2584,225 @@
         return false;
       }
 
-      resolvePlayerCollision(pos, radius = 0.34) {
+      // Pushes a circle (player or monster) out of every collider it overlaps
+      resolveCollision(pos, radius) {
         for (let i = 0; i < this.colliders.length; i++) {
           const b = this.colliders[i];
-          const closestX = Math.max(b.minX, Math.min(pos.x, b.maxX));
-          const closestZ = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
-          const dx = pos.x - closestX;
-          const dz = pos.z - closestZ;
-          const distSq = dx * dx + dz * dz;
-          if (distSq < radius * radius) {
-            if (distSq > 0.000001) {
-              const dist = Math.sqrt(distSq);
-              const push = radius - dist;
-              pos.x += (dx / dist) * push;
-              pos.z += (dz / dist) * push;
-            } else {
-              pos.z += radius;
-            }
+          const dx = pos.x - b.x;
+          const dz = pos.z - b.z;
+          // Work in the box's local frame
+          let lx = dx * b.cos - dz * b.sin;
+          let lz = dx * b.sin + dz * b.cos;
+          const ox = lx - Math.max(-b.halfW, Math.min(lx, b.halfW));
+          const oz = lz - Math.max(-b.halfD, Math.min(lz, b.halfD));
+          const distSq = ox * ox + oz * oz;
+          if (distSq >= radius * radius) continue;
+          if (distSq > 0.000001) {
+            const dist = Math.sqrt(distSq);
+            const push = radius - dist;
+            lx += (ox / dist) * push;
+            lz += (oz / dist) * push;
+          } else if (b.halfW - Math.abs(lx) < b.halfD - Math.abs(lz)) {
+            lx = (Math.sign(lx) || 1) * (b.halfW + radius);
+          } else {
+            lz = (Math.sign(lz) || 1) * (b.halfD + radius);
+          }
+          pos.x = b.x + lx * b.cos + lz * b.sin;
+          pos.z = b.z - lx * b.sin + lz * b.cos;
+        }
+      }
+
+      // True when a wall or door stands between two floor points
+      hasSolidBetween(a, b) {
+        const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.03);
+        for (let s = 0; s <= steps; s++) {
+          const k = steps ? s / steps : 0;
+          const x = a.x + (b.x - a.x) * k;
+          const z = a.z + (b.z - a.z) * k;
+          for (let i = 0; i < this.colliders.length; i++) {
+            const c = this.colliders[i];
+            if (c.tall && this.colliderDistanceSq(c, x, z) === 0) return true;
           }
         }
+        return false;
+      }
+
+      // ---- Fine navigation grid so the monster walks around furniture and doors ----
+      buildNavGrid() {
+        this.navCols = this.cols * NAV_DIV;
+        this.navRows = this.rows * NAV_DIV;
+        const origin = this.gridToWorld(0, 0);
+        this.navMinX = origin.x - CELL_SIZE * 0.5;
+        this.navMinZ = origin.z - CELL_SIZE * 0.5;
+
+        const total = this.navCols * this.navRows;
+        this.navBlocked = new Uint8Array(total);
+        this.navParent = new Int32Array(total);
+        this.navQueue = new Int32Array(total);
+
+        const clearSq = MONSTER_RADIUS * MONSTER_RADIUS;
+        for (let i = 0; i < total; i++) {
+          const x = this.navX(i);
+          const z = this.navZ(i);
+          const blocked =
+            !this.isWalkable(Math.floor((i % this.navCols) / NAV_DIV), Math.floor(Math.floor(i / this.navCols) / NAV_DIV)) ||
+            this.colliders.some((c) => this.colliderDistanceSq(c, x, z) < clearSq);
+          this.navBlocked[i] = blocked ? 1 : 0;
+        }
+      }
+
+      navX(i) {
+        return this.navMinX + ((i % this.navCols) + 0.5) * NAV_STEP;
+      }
+
+      navZ(i) {
+        return this.navMinZ + (Math.floor(i / this.navCols) + 0.5) * NAV_STEP;
+      }
+
+      isNavOpen(nx, nz) {
+        return nx >= 0 && nz >= 0 && nx < this.navCols && nz < this.navRows &&
+          this.navBlocked[nz * this.navCols + nx] === 0;
+      }
+
+      navNodeAt(x, z) {
+        return {
+          x: Math.floor((x - this.navMinX) / NAV_STEP),
+          z: Math.floor((z - this.navMinZ) / NAV_STEP)
+        };
+      }
+
+      // Closest open node index to a world point, searching outward ring by ring
+      nearestOpenNode(x, z) {
+        const n = this.navNodeAt(x, z);
+        for (let r = 0; r <= NAV_DIV; r++) {
+          let best = -1;
+          let bestDist = Infinity;
+          for (let dz = -r; dz <= r; dz++) {
+            for (let dx = -r; dx <= r; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+              if (!this.isNavOpen(n.x + dx, n.z + dz)) continue;
+              const idx = (n.z + dz) * this.navCols + n.x + dx;
+              const d = (this.navX(idx) - x) ** 2 + (this.navZ(idx) - z) ** 2;
+              if (d < bestDist) {
+                bestDist = d;
+                best = idx;
+              }
+            }
+          }
+          if (best !== -1) return best;
+        }
+        return -1;
+      }
+
+      // True when every nav cell touched by a straight walk between two points is open
+      isPathClear(ax, az, bx, bz) {
+        const from = this.navNodeAt(ax, az);
+        const to = this.navNodeAt(bx, bz);
+        let { x, z } = from;
+        if (!this.isNavOpen(x, z)) return false;
+
+        // Grid traversal: tx / tz are the segment fractions at which the next cell border is crossed
+        const fx = (ax - this.navMinX) / NAV_STEP;
+        const fz = (az - this.navMinZ) / NAV_STEP;
+        const lenX = Math.abs(bx - ax) / NAV_STEP;
+        const lenZ = Math.abs(bz - az) / NAV_STEP;
+        const sx = Math.sign(bx - ax);
+        const sz = Math.sign(bz - az);
+        let tx = lenX ? (sx > 0 ? x + 1 - fx : fx - x) / lenX : Infinity;
+        let tz = lenZ ? (sz > 0 ? z + 1 - fz : fz - z) / lenZ : Infinity;
+
+        let left = Math.abs(to.x - x) + Math.abs(to.z - z);
+        while (left > 0) {
+          if (Math.abs(tx - tz) < 1e-9) {
+            // Exactly through a corner: both side cells must be open too
+            if (!this.isNavOpen(x + sx, z) || !this.isNavOpen(x, z + sz)) return false;
+            x += sx;
+            z += sz;
+            tx += 1 / lenX;
+            tz += 1 / lenZ;
+            left -= 2;
+          } else if (tx < tz) {
+            x += sx;
+            tx += 1 / lenX;
+            left--;
+          } else {
+            z += sz;
+            tz += 1 / lenZ;
+            left--;
+          }
+          if (!this.isNavOpen(x, z)) return false;
+        }
+        return true;
+      }
+
+      // Breadth-first search over the nav grid, then straightened into a few waypoints
+      findPath(from, to) {
+        const start = this.nearestOpenNode(from.x, from.z);
+        const goal = this.nearestOpenNode(to.x, to.z);
+        if (start === -1 || goal === -1) return [];
+
+        const cols = this.navCols;
+        const parent = this.navParent.fill(-1);
+        const queue = this.navQueue;
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+        parent[start] = start;
+        queue[0] = start;
+        let head = 0;
+        let tail = 1;
+
+        while (head < tail && parent[goal] === -1) {
+          const cur = queue[head++];
+          const cx = cur % cols;
+          const cz = (cur - cx) / cols;
+          for (let d = 0; d < dirs.length; d++) {
+            const dx = dirs[d][0];
+            const dz = dirs[d][1];
+            if (!this.isNavOpen(cx + dx, cz + dz)) continue;
+            // No cutting across the corner of an obstacle
+            if (dx && dz && (!this.isNavOpen(cx + dx, cz) || !this.isNavOpen(cx, cz + dz))) continue;
+            const next = (cz + dz) * cols + cx + dx;
+            if (parent[next] !== -1) continue;
+            parent[next] = cur;
+            queue[tail++] = next;
+          }
+        }
+        if (parent[goal] === -1) return [];
+
+        const nodes = [goal];
+        while (nodes[nodes.length - 1] !== start) nodes.push(parent[nodes[nodes.length - 1]]);
+        nodes.reverse();
+
+        const path = [];
+        const addNode = (i) => path.push(new THREE.Vector3(this.navX(i), 0, this.navZ(i)));
+
+        // Straighten from the walker's real position, or step back onto the open grid first
+        let ax = from.x;
+        let az = from.z;
+        const own = this.navNodeAt(ax, az);
+        let atCentre = false;
+        if (!this.isNavOpen(own.x, own.z)) {
+          addNode(start);
+          ax = this.navX(start);
+          az = this.navZ(start);
+          atCentre = true;
+        }
+
+        let anchor = 0;
+        while (anchor < nodes.length - 1) {
+          let far = anchor;
+          while (
+            far + 1 < nodes.length &&
+            this.isPathClear(ax, az, this.navX(nodes[far + 1]), this.navZ(nodes[far + 1]))
+          ) far++;
+          // Nothing further is visible: centre on the anchor cell (a neighbour is always reachable from there)
+          if (far === anchor && atCentre) far++;
+          addNode(nodes[far]);
+          ax = this.navX(nodes[far]);
+          az = this.navZ(nodes[far]);
+          atCentre = true;
+          anchor = far;
+        }
+        return path;
       }
 
       updateFluorescent(dt, t) {
@@ -2727,10 +3050,31 @@
         this.flashTimer = 0;
       }
 
+      reset() {
+        this.ammo = this.magSize + 1;
+        this.reloading = false;
+        this.reloadTimer = 0;
+        this.reloadStage = 0;
+        this.fireCooldown = 0;
+        this.flashTimer = 0;
+        this.muzzleLight.intensity = 0;
+        this.muzzleFlashGroup.visible = false;
+        this.recoilZ = this.recoilVelZ = 0;
+        this.recoilPitch = this.recoilVelPitch = 0;
+        this.slideOffset = 0;
+        this.swayX = this.swayY = 0;
+        this.setFlashlight(true);
+        this.lightInitialized = false;
+      }
+
+      setFlashlight(on) {
+        this.flashlightOn = on;
+        this.flashlight.visible = on;
+        this.volBeam.visible = on;
+      }
+
       toggleFlashlight(audio) {
-        this.flashlightOn = !this.flashlightOn;
-        this.flashlight.visible = this.flashlightOn;
-        this.volBeam.visible = this.flashlightOn;
+        this.setFlashlight(!this.flashlightOn);
         audio.playClick(this.flashlightOn ? 1850 : 1280, 0.15);
       }
 
@@ -2783,13 +3127,24 @@
         destruction.spawnCasing(_v3, _v4, _v5, _v2);
 
         // True Muzzle Raycast (against hospital + breakables + monster hitboxes)
-        _raycaster.set(_v1, _v2);
-        _raycaster.near = 0.05;
-        _raycaster.far = 36.0;
+        // The barrel can poke into a wall or body at point-blank range, so test eye -> muzzle first
+        this.camera.getWorldPosition(_v3);
+        _v4.copy(_v1).sub(_v3);
+        const reach = _v4.length();
+        _raycaster.set(_v3, _v4.normalize());
+        _raycaster.near = 0;
+        _raycaster.far = reach;
 
         // Combine monster hit meshes & world shootables cleanly without allocating each shot
-        const monsterHits = _raycaster.intersectObjects(monster.hitMeshes, false);
-        const worldHits = _raycaster.intersectObjects(world.shootables, false);
+        let monsterHits = _raycaster.intersectObjects(monster.hitMeshes, false);
+        let worldHits = _raycaster.intersectObjects(world.shootables, false);
+
+        if (monsterHits.length === 0 && worldHits.length === 0) {
+          _raycaster.set(_v1, _v2);
+          _raycaster.far = 36.0;
+          monsterHits = _raycaster.intersectObjects(monster.hitMeshes, false);
+          worldHits = _raycaster.intersectObjects(world.shootables, false);
+        }
 
         const mHit = monsterHits.length > 0 ? monsterHits[0] : null;
         const wHit = worldHits.length > 0 ? worldHits[0] : null;
@@ -3133,6 +3488,11 @@
         this.pathTimer = 0;
         this.attackCooldown = 0;
         this.freezeCooldown = 0;
+        this.gaitPhase = 0;
+        this.twitchTimer = 0;
+        this.twitchHeadZ = 0;
+        this.twitchHeadX = 0;
+        this.headGroup.rotation.set(0, 0, 0);
       }
 
       onShot(zone, hitPoint, bulletDir, audio) {
@@ -3150,63 +3510,6 @@
         } else {
           this.state = 'FLINCH';
           this.stateTimer = zone === 'head' ? 0.65 : 0.42;
-        }
-      }
-
-      // BFS Grid Pathfinding through hospital corridors
-      computePath(targetWorldPos) {
-        const start = this.world.worldToGrid(this.root.position.x, this.root.position.z);
-        const goal = this.world.worldToGrid(targetWorldPos.x, targetWorldPos.z);
-        if (start.x === goal.x && start.z === goal.z) {
-          this.path = [];
-          return;
-        }
-
-        const cols = this.world.cols;
-        const rows = this.world.rows;
-        const visited = new Uint8Array(cols * rows);
-        const parent = new Int16Array(cols * rows).fill(-1);
-        const queue = [];
-
-        const sIdx = start.z * cols + start.x;
-        const gIdx = goal.z * cols + goal.x;
-        visited[sIdx] = 1;
-        queue.push(sIdx);
-
-        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-        let found = false;
-
-        while (queue.length > 0) {
-          const cur = queue.shift();
-          if (cur === gIdx) {
-            found = true;
-            break;
-          }
-          const cx = cur % cols;
-          const cz = (cur - cx) / cols;
-          for (let d = 0; d < 4; d++) {
-            const nx = cx + dirs[d][0];
-            const nz = cz + dirs[d][1];
-            if (!this.world.isWalkable(nx, nz)) continue;
-            const nIdx = nz * cols + nx;
-            if (!visited[nIdx]) {
-              visited[nIdx] = 1;
-              parent[nIdx] = cur;
-              queue.push(nIdx);
-            }
-          }
-        }
-
-        this.path = [];
-        if (found) {
-          let cur = gIdx;
-          while (cur !== -1 && cur !== sIdx) {
-            const gx = cur % cols;
-            const gz = (cur - gx) / cols;
-            this.path.push(this.world.gridToWorld(gx, gz));
-            cur = parent[cur];
-          }
-          this.path.reverse();
         }
       }
 
@@ -3248,7 +3551,8 @@
             _raycaster.near = 0.2;
             _raycaster.far = dist - 0.3;
             const blockHits = _raycaster.intersectObjects(this.world.shootables, false);
-            if (blockHits.length === 0) illuminated = true;
+            // Light passes through window panes and other glass
+            if (blockHits.every((h) => h.object.userData.materialType === 'glass')) illuminated = true;
           }
         }
 
@@ -3277,7 +3581,7 @@
             }
           }
         } else if (this.state === 'LUNGE') {
-          if (dist < 1.38 && this.attackCooldown <= 0) {
+          if (dist < 1.38 && this.attackCooldown <= 0 && !this.world.hasSolidBetween(this.root.position, playerPos)) {
             this.attackCooldown = 1.65;
             onDamagePlayer(36);
             this.state = 'RETREAT';
@@ -3316,33 +3620,34 @@
           moveTarget = this.pickRetreatPoint(playerPos);
         }
 
-        this.pathTimer -= dt;
-        if (this.pathTimer <= 0 && speed > 0) {
-          this.pathTimer = 0.55;
-          this.computePath(moveTarget);
-        }
-
         let moved = false;
         if (speed > 0) {
+          const here = this.root.position;
           let wp = moveTarget;
-          if (this.path.length > 0 && (dist > 3.0 || this.state === 'RETREAT')) {
-            wp = this.path[0];
-            const wpDx = wp.x - this.root.position.x;
-            const wpDz = wp.z - this.root.position.z;
-            if (wpDx * wpDx + wpDz * wpDz < 0.45) {
-              this.path.shift();
-              wp = this.path.length > 0 ? this.path[0] : moveTarget;
+          if (this.world.isPathClear(here.x, here.z, moveTarget.x, moveTarget.z)) {
+            this.path.length = 0; // nothing in the way: head straight there
+          } else {
+            this.pathTimer -= dt;
+            if (this.pathTimer <= 0 || this.path.length === 0) {
+              this.pathTimer = 0.55;
+              this.path = this.world.findPath(here, moveTarget);
             }
+            while (this.path.length > 0 && (this.path[0].x - here.x) ** 2 + (this.path[0].z - here.z) ** 2 < 0.0004) {
+              this.path.shift();
+            }
+            if (this.path.length > 0) wp = this.path[0];
           }
 
           const dx = wp.x - this.root.position.x;
           const dz = wp.z - this.root.position.z;
           const len = Math.hypot(dx, dz);
-          if (len > 0.05) {
+          if (len > 0.01) {
             // Subtle staccato hesitation during CREEP for unnatural movement
             const jerkMult = this.state === 'CREEP' ? (0.45 + 0.85 * Math.pow(Math.sin(t * 4.8) * 0.5 + 0.5, 2.0)) : 1.0;
-            this.root.position.x += (dx / len) * speed * jerkMult * dt;
-            this.root.position.z += (dz / len) * speed * jerkMult * dt;
+            const step = Math.min(len, speed * jerkMult * dt);
+            this.root.position.x += (dx / len) * step;
+            this.root.position.z += (dz / len) * step;
+            this.world.resolveCollision(this.root.position, MONSTER_BODY_RADIUS);
             const targetYaw = Math.atan2(dx, dz);
             const diff = Math.atan2(Math.sin(targetYaw - this.root.rotation.y), Math.cos(targetYaw - this.root.rotation.y));
             this.root.rotation.y += diff * Math.min(1, dt * 7.5);
@@ -3637,23 +3942,31 @@
         this.damageFlash = 0;
         this.hitShake = 0;
         this.isDead = false;
-        this.weapon.ammo = this.weapon.magSize + 1;
-        this.weapon.reloading = false;
+        this.camRoll = 0;
+        this.headBobPhase = 0;
+        this.stepSoundFlag = false;
+        this.mouseDX = 0;
+        this.mouseDY = 0;
+        this.tapeSeconds = 0;
+        this.vhsMix = 0;
+        this.setCamMode(false);
+        this.world.reset();
+        this.destruction.reset();
+        this.weapon.reset();
         this.monster.reset();
         this.staticCanvas.style.opacity = '0';
       }
 
-      toggleCamMode() {
-        this.vhsMode = !this.vhsMode;
-        this.audio.playClick(this.vhsMode ? 1220 : 1680, 0.13);
-        if (this.vhsMode) {
-          this.osdEl.classList.add('vhs-mode');
-          this.osdLabelEl.textContent = 'PLAY \u25B6  SP  98-10-14';
-        } else {
-          this.osdEl.classList.remove('vhs-mode');
-          this.osdLabelEl.textContent = 'REC   CAM-04';
-        }
+      setCamMode(vhs) {
+        this.vhsMode = vhs;
+        this.osdEl.classList.toggle('vhs-mode', vhs);
+        this.osdLabelEl.textContent = vhs ? 'PLAY \u25B6  SP  98-10-14' : 'REC \u00A0CAM-04';
         this.updateOSDClock();
+      }
+
+      toggleCamMode() {
+        this.setCamMode(!this.vhsMode);
+        this.audio.playClick(this.vhsMode ? 1220 : 1680, 0.13);
       }
 
       updateOSDClock() {
@@ -3709,25 +4022,27 @@
 
       requestLock() {
         this.audio.init(this.world.fluorescentPos);
+        const warn = (err) => console.warn('PointerLock request failed:', err);
         try {
-          this.canvas.requestPointerLock();
+          // Newer browsers return a promise that rejects on failure
+          const request = this.canvas.requestPointerLock();
+          if (request) request.catch(warn);
         } catch (err) {
-          console.warn('PointerLock request failed:', err);
+          warn(err);
         }
       }
 
       bindEvents() {
         this.startOverlay.addEventListener('click', () => this.requestLock());
         this.pauseOverlay.addEventListener('click', () => this.requestLock());
-        this.deathOverlay.addEventListener('click', () => {
-          this.resetPlayer();
-          this.deathOverlay.classList.add('hidden');
-          this.requestLock();
-        });
+        // The death screen stays up until the lock succeeds, so a failed request can be retried
+        this.deathOverlay.addEventListener('click', () => this.requestLock());
 
         document.addEventListener('pointerlockchange', () => {
           const locked = document.pointerLockElement === this.canvas;
           if (locked) {
+            if (this.isDead) this.resetPlayer();
+            this.audio.resume();
             this.isPlaying = true;
             this.startOverlay.classList.add('hidden');
             this.pauseOverlay.classList.add('hidden');
@@ -3738,6 +4053,7 @@
             this.keys.w = this.keys.a = this.keys.s = this.keys.d = this.keys.shift = false;
             if (!this.isDead && this.startOverlay.classList.contains('hidden')) {
               this.pauseOverlay.classList.remove('hidden');
+              this.audio.suspend();
             }
           }
         });
@@ -3820,12 +4136,15 @@
 
       animate() {
         requestAnimationFrame(this.animate);
-        const dt = Math.min(this.clock.getDelta(), 0.05);
+        const frameDt = Math.min(this.clock.getDelta(), 0.05);
+        // The simulation freezes while the pause screen is up; only the OSD clock keeps running
+        const paused = !this.pauseOverlay.classList.contains('hidden');
+        const dt = paused ? 0 : frameDt;
         this.elapsed += dt;
         const t = this.elapsed;
 
         if (this.isPlaying) this.tapeSeconds += dt;
-        this.clockTick += dt;
+        this.clockTick += frameDt;
         if (this.clockTick >= 0.5) {
           this.clockTick = 0;
           this.updateOSDClock();
@@ -3850,7 +4169,7 @@
             _v1.set(-sinY * fwdIn + cosY * strafeInput, 0, -cosY * fwdIn - sinY * strafeInput).normalize();
             this.playerPos.x += _v1.x * targetSpd * dt;
             this.playerPos.z += _v1.z * targetSpd * dt;
-            this.world.resolvePlayerCollision(this.playerPos, 0.34);
+            this.world.resolveCollision(this.playerPos, 0.34);
             moveSpeed = targetSpd;
           }
 
@@ -3882,8 +4201,8 @@
         const orgShakeYaw = (Math.cos(t * 1.9) * 0.0032 + Math.sin(t * 5.4) * 0.0012);
 
         this.hitShake = Math.max(0, this.hitShake - dt * 0.72);
-        const shakeX = (Math.random() - 0.5) * this.hitShake;
-        const shakeY = (Math.random() - 0.5) * this.hitShake;
+        const shakeX = paused ? 0 : (Math.random() - 0.5) * this.hitShake;
+        const shakeY = paused ? 0 : (Math.random() - 0.5) * this.hitShake;
 
         const targetRoll = -strafeInput * 0.028 - THREE.MathUtils.clamp(this.mouseDX * 0.00075, -0.045, 0.045);
         this.camRoll = THREE.MathUtils.lerp(this.camRoll, targetRoll, Math.min(1, dt * 8.5));
@@ -3917,7 +4236,7 @@
         this.mouseDY = 0;
 
         // 5. Destruction Pools & Cone-Only Micro-Dust Uniforms
-        this.destruction.update(dt, this.camera, this.audio);
+        if (!paused) this.destruction.update(dt, this.camera, this.audio);
         this.weapon.getFlashlightWorldRay(_v4, _v5);
         this.dustMat.uniforms.uTime.value = t;
         this.dustMat.uniforms.uPlayerPos.value.copy(this.playerPos);
@@ -3928,7 +4247,7 @@
         // 6. 3D Spatial Audio Update
         this.camera.getWorldDirection(_v6);
         this.audio.updateListener(this.camera.position, _v6, _up);
-        this.audio.updateContinuous(dt, this.monster.root.position, mInfo.proximity, mInfo.glitch, flickerVal, this.world.fluorescentAlive, isSprinting);
+        this.audio.updateContinuous(dt, this.monster.root.position, mInfo.proximity, mInfo.glitch, flickerVal, this.world.fluorescentAlive, isSprinting, this.isPlaying);
 
         // 7. Smooth Mode A / B Post-Processing Uniforms & Render
         this.vhsMix = THREE.MathUtils.lerp(this.vhsMix, this.vhsMode ? 1.0 : 0.0, Math.min(1, dt * 9.5));
@@ -3947,6 +4266,7 @@
     window.onload = function () {
       try {
         window.__game = new BodycamHorrorGame();
+        document.getElementById('start-action').textContent = 'CLICK TO INITIALIZE CAM-04';
       } catch (err) {
         console.error('Initialization failed:', err);
       }
