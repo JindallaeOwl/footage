@@ -5,7 +5,7 @@
 //   idle:   standing still (sampled every 4th frame to show slow drift)
 //   turn:   mouse sweep right then stop
 // With mp4=1 the frames are also written to <out>.mp4 at the capture rate.
-// TWEAK=<file.js> runs that file in the page as fn(w, g) after setup (to try values without editing the game).
+// TWEAK=<file.js> runs that file in the page as fn(w, g) after the player reset (to try values without editing the game).
 import { chromium } from 'playwright-core';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -23,7 +23,6 @@ await page.goto(pathToFileURL(file).href, { timeout: 180000 });
 await page.waitForFunction(() => window.__game);
 await page.evaluate(([bright, FPS, tweak]) => {
   const g = window.__game, THREE = g.__THREE;
-  if (tweak) new Function('w', 'g', tweak)(g.weapon, g);
   window.requestAnimationFrame = () => 0; // stop the real loop; we drive animate() by hand
   g.monster.update = () => ({ proximity: 0, glitch: 0, illuminated: false, dist: 20 });
   g.audio.init(g.world.fluorescentPos);
@@ -31,6 +30,7 @@ await page.evaluate(([bright, FPS, tweak]) => {
   g.resetPlayer();
   g.playerPos.set(0, 1.56, (9 - 11) * 3.2);
   g.isPlaying = true;
+  if (tweak) new Function('w', 'g', tweak)(g.weapon, g); // after the reset, so it sticks
   let fixed = 1 / FPS;
   g.clock.getDelta = () => fixed;
   g.__setDt = (d) => { fixed = d; };

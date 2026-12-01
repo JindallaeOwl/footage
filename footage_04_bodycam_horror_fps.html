@@ -182,7 +182,7 @@
     <div class="overlay-tag">ARCHIVE // ST. JUDE ANNEX // WARD 04</div>
     <div id="start-action" class="overlay-action">LOADING FEED...</div>
     <div id="start-hints" class="overlay-hints">
-      WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; Mouse Aim &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
+      WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; Mouse Look &nbsp;&middot;&nbsp; RMB Aim &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
     </div>
   </div>
 
@@ -191,7 +191,7 @@
     <div class="overlay-tag">CAM-04 // SIGNAL PAUSED</div>
     <div class="overlay-action">CLICK TO RESUME FEED</div>
     <div class="overlay-hints">
-      WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
+      WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; RMB Aim &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
     </div>
   </div>
 
@@ -951,7 +951,7 @@
           }
 
           // 5. Exposure + Narrow-Dynamic-Range Bodycam Highlight Overexposure / Clipping Bloom
-          col *= (uExposure + uFlash * 0.52);
+          col *= (uExposure + uFlash * 0.2);
           float preLuma = dot(col, vec3(0.299, 0.587, 0.114));
           // Slight soft halo sample for bright overexposed regions
           vec3 bloomSample = (
@@ -959,7 +959,7 @@
             texture2D(tDiffuse, clamp(uv - vec2(texel.x * 3.0, texel.y * 3.0), 0.001, 0.999)).rgb +
             texture2D(tDiffuse, clamp(uv + vec2(-texel.x * 3.0, texel.y * 3.0), 0.001, 0.999)).rgb +
             texture2D(tDiffuse, clamp(uv + vec2(texel.x * 3.0, -texel.y * 3.0), 0.001, 0.999)).rgb
-          ) * 0.25 * (uExposure + uFlash * 0.52);
+          ) * 0.25 * (uExposure + uFlash * 0.2);
           float bloomLuma = dot(bloomSample, vec3(0.299, 0.587, 0.114));
           float overClip = smoothstep(0.78, 1.75, max(preLuma, bloomLuma)) * mix(0.32, 0.14, uVhsMix);
 
@@ -975,6 +975,8 @@
           vec3 tintA = vec3(0.96, 0.98, 0.96);
           vec3 tintB = vec3(0.90, 1.02, 0.94);
           col *= mix(tintA, tintB, uVhsMix);
+          // Muzzle flash: a brief warm wash that is strongest toward the frame edges, as in bodycam footage
+          col += vec3(0.20, 0.09, 0.02) * uFlash * (0.35 + 0.65 * smoothstep(0.05, 1.3, r2));
 
           // 7. Luminance-Masked High-ISO CMOS Sensor Noise (clean on lit walls, noisy in shadows)
           float noise = rand(vUv * vec2(880.0, 495.0) + fract(uTime * 39.7)) - 0.5;
@@ -2945,7 +2947,47 @@
     const getGunPose = (keys, i, c) => keys[i].gun[c];
     const AXES = ['x', 'y', 'z'];
 
-    const NO_RIG = { shakeP: 0, shakeY: 0, shakeR: 0, vf: 0, vs: 0, af: 0, as: 0 };
+    const FLASH_TIME = 0.034; // muzzle flash: two frames of warm light, no visible flame (as in the reference)
+
+    // Per-shot recoil, tracked frame by frame (60 fps) in the bodycam reference; t = seconds after the shot,
+    // values are fractions of each shot's amplitude. One unbroken motion, no holds:
+    //  FLIP  muzzle rises over ~4 frames (peak 67 ms), falls back through ~160 ms, then a smaller second rise
+    //        as the arms push the gun out again (~200 ms), settled by ~0.35 s
+    //  BACK  hands are driven back and down, peaking at ~117 ms, then return fast to ~40 % and drift home slowly
+    //  SWAY  hands swing right (peak ~100 ms), back past centre to the left (~170 ms), then settle
+    const RECOIL_FLIP = [[0, 0], [0.017, 0.12], [0.033, 0.42], [0.05, 0.7], [0.067, 1], [0.083, 0.86], [0.1, 0.72],
+      [0.117, 0.46], [0.133, 0.28], [0.15, 0.18], [0.167, 0.17], [0.183, 0.3], [0.2, 0.4], [0.217, 0.37],
+      [0.25, 0.22], [0.283, 0.1], [0.35, 0.03], [0.5, 0]];
+    const RECOIL_BACK = [[0, 0], [0.017, 0.16], [0.033, 0.3], [0.05, 0.42], [0.067, 0.56], [0.083, 0.74], [0.1, 0.9],
+      [0.117, 1], [0.133, 0.96], [0.15, 0.88], [0.167, 0.75], [0.183, 0.58], [0.2, 0.45], [0.217, 0.4],
+      [0.25, 0.34], [0.3, 0.24], [0.35, 0.17], [0.45, 0.09], [0.6, 0.03], [0.75, 0]];
+    const RECOIL_SWAY = [[0, 0], [0.033, 0.25], [0.067, 0.7], [0.1, 1], [0.133, 0.55], [0.167, -0.28], [0.2, -0.22],
+      [0.25, 0.02], [0.33, 0.1], [0.45, 0.03], [0.6, 0]];
+    // Monotone cubic (Fritsch–Carlson): smooth through every key, never stops between them, no wobble
+    // between dense keys. Velocity is zero only where the measured curve itself turns.
+    const makeCurve = (keys) => {
+      const n = keys.length, t = keys.map((k) => k[0]), v = keys.map((k) => k[1]), m = new Array(n).fill(0);
+      const d = [];
+      for (let i = 0; i < n - 1; i++) d.push((v[i + 1] - v[i]) / (t[i + 1] - t[i]));
+      m[0] = d[0]; // the shot starts the motion at speed
+      for (let i = 1; i < n - 1; i++) {
+        if (d[i - 1] * d[i] <= 0) continue;
+        const w1 = 2 * (t[i + 1] - t[i]) + (t[i] - t[i - 1]), w2 = (t[i + 1] - t[i]) + 2 * (t[i] - t[i - 1]);
+        m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+      }
+      return { t, v, m, end: t[n - 1] };
+    };
+    const curveAt = (c, x) => {
+      const { t, v, m } = c;
+      if (x <= 0) return 0;
+      if (x >= c.end) return v[v.length - 1];
+      let i = 1;
+      while (x >= t[i]) i++;
+      return hermite(v[i - 1], v[i], m[i - 1], m[i], t[i] - t[i - 1], (x - t[i - 1]) / (t[i] - t[i - 1]));
+    };
+    const CURVE_FLIP = makeCurve(RECOIL_FLIP), CURVE_BACK = makeCurve(RECOIL_BACK), CURVE_SWAY = makeCurve(RECOIL_SWAY);
+    const RECOIL_END = 0.75;
+    const NO_RIG ={ shakeP: 0, shakeY: 0, shakeR: 0, vf: 0, vs: 0, af: 0, as: 0 };
     const _reloadGun = [0, 0, 0, 0, 0, 0];
     const _vmEuler = new THREE.Euler();
     const _vmMat = new THREE.Matrix4();
@@ -3244,6 +3286,115 @@
       return out.setFromRotationMatrix(_vmMat.makeBasis(x, y, z));
     }
 
+    // Muzzle gas: thin translucent jets that shoot forward from the muzzle, widen, curl apart and are gone in
+    // ~0.3 s (noise ribbons stretched along the jet, not round puffs). Idle jets are parked far away, so they are
+    // culled but still compiled up front.
+    const MUZZLE_GAS_VS = /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `;
+    const MUZZLE_GAS_FS = /* glsl */ `
+      uniform float uAge;
+      uniform float uSeed;
+      uniform float uAlpha;
+      uniform vec3 uShade;
+      varying vec2 vUv;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0.0, a = 0.5;
+        for (int i = 0; i < 4; i++) { v += a * n(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+        return v;
+      }
+      void main() {
+        // x runs along the jet from the muzzle (0) to its tip (1); y runs across it
+        float across = abs(vUv.y - 0.5) * 2.0;
+        float warp = fbm(vec2(vUv.x * 3.0 - uAge * 4.0, vUv.y * 2.2) + uSeed);
+        float wisp = fbm(vec2(vUv.x * 5.0 - uAge * 6.0, (vUv.y + (warp - 0.5) * 0.5) * 4.0) + uSeed * 1.7);
+        float body = 1.0 - smoothstep(0.2 + 0.55 * vUv.x, 1.0, across + (warp - 0.5) * 0.6);
+        float ends = smoothstep(0.0, 0.1, vUv.x) * (1.0 - smoothstep(0.5, 1.0, vUv.x));
+        float a = body * ends * smoothstep(0.35, 0.8, wisp) * uAlpha;
+        gl_FragColor = vec4(uShade, a);
+      }
+    `;
+    class MuzzleGas {
+      constructor(scene, count = 6) {
+        const geo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
+        this.jets = [];
+        this.cursor = 0;
+        for (let i = 0; i < count; i++) {
+          const mat = new THREE.ShaderMaterial({
+            uniforms: { uAge: { value: 0 }, uSeed: { value: i * 3.7 }, uAlpha: { value: 0 }, uShade: { value: new THREE.Color() } },
+            vertexShader: MUZZLE_GAS_VS, fragmentShader: MUZZLE_GAS_FS,
+            transparent: true, depthWrite: false, side: THREE.DoubleSide
+          });
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.matrixAutoUpdate = false;
+          mesh.matrixWorldAutoUpdate = false;
+          scene.add(mesh);
+          const jet = { mesh, on: false, age: 0, life: 0.3, speed: 3.5, origin: new THREE.Vector3(), dir: new THREE.Vector3() };
+          this.park(jet);
+          this.jets.push(jet);
+        }
+        this._c = new THREE.Vector3(); this._x = new THREE.Vector3(); this._s = new THREE.Vector3(); this._n = new THREE.Vector3();
+      }
+      park(jet) {
+        jet.on = false;
+        jet.mesh.matrix.makeTranslation(0, -500, 0);
+        jet.mesh.matrixWorld.copy(jet.mesh.matrix);
+        jet.mesh.material.uniforms.uAlpha.value = 0;
+      }
+      reset() { for (const j of this.jets) this.park(j); }
+      // pos: muzzle (world), dir: barrel direction (world, unit)
+      spawn(pos, dir) {
+        for (let k = 0; k < 2; k++) {
+          const jet = this.jets[this.cursor];
+          this.cursor = (this.cursor + 1) % this.jets.length;
+          jet.on = true;
+          jet.age = 0;
+          jet.life = (k ? 0.22 : 0.3) * (0.85 + Math.random() * 0.3);
+          jet.speed = (k ? 2.2 : 3.6) * (0.85 + Math.random() * 0.3);
+          jet.origin.copy(pos);
+          const spread = k ? 0.6 : 0.22;
+          jet.dir.copy(dir).add(_v6.set((Math.random() - 0.5) * spread, (Math.random() - 0.3) * spread, (Math.random() - 0.5) * spread)).normalize();
+          jet.mesh.material.uniforms.uSeed.value = Math.random() * 50;
+        }
+      }
+      // camPos: camera (world); light: 0..1 how lit the air at the muzzle is; flash: muzzle flash on
+      update(dt, camPos, light, flash) {
+        for (const jet of this.jets) {
+          if (!jet.on) continue;
+          jet.age += dt;
+          const k = jet.age / jet.life;
+          if (k >= 1) { this.park(jet); continue; }
+          // The front decelerates hard (drag); the root trails behind it; the gas widens and rises a little
+          const front = jet.speed * (1 - Math.exp(-12 * jet.age)) / 12;
+          const root = front * 0.3;
+          const len = Math.max(0.03, front - root) + 0.02, wid = 0.03 + 0.12 * k;
+          const c = this._c.copy(jet.origin).addScaledVector(jet.dir, root);
+          c.y += 0.08 * jet.age;
+          const x = this._x.copy(jet.dir).multiplyScalar(len);
+          const s = this._s.subVectors(camPos, c).cross(jet.dir).normalize().multiplyScalar(wid);
+          const nrm = this._n.crossVectors(x, s).normalize();
+          jet.mesh.matrix.makeBasis(x, s, nrm).setPosition(c);
+          jet.mesh.matrixWorld.copy(jet.mesh.matrix);
+          const u = jet.mesh.material.uniforms;
+          u.uAge.value = jet.age;
+          u.uAlpha.value = 0.5 * Math.pow(1 - k, 1.5) * Math.min(1, jet.age / 0.015);
+          const g = 0.06 + 0.5 * light;
+          u.uShade.value.setRGB(g, g * 1.01, g * 0.99);
+          if (flash) u.uShade.value.setRGB(g + 0.35, g + 0.2, g + 0.08);
+        }
+      }
+    }
+
     // =========================================================================
     // 6. PISTOL, TACTICAL HANDS, CLEAN FLASHLIGHT & TRUE MUZZLE BALLISTICS
     // =========================================================================
@@ -3455,10 +3606,12 @@
         // 40ms Muzzle Flash (PointLight + Layered Organic Starburst Planes)
         // Lights the room; the viewmodel pass dims it to a faint warm touch on the gun and gloves
         // (see vmFlashScale), otherwise a light this close blows them out to white
-        this.muzzleLight = new THREE.PointLight(0xffdfb0, 0, 14.0, 1.8);
+        this.muzzleLight = new THREE.PointLight(0xffa45a, 0, 14.0, 1.8);
         this.muzzleLight.position.set(0, 0.015, -0.22);
         this.gunGroup.add(this.muzzleLight);
-        this.vmFlashScale = 0.004;
+        this.vmFlashScale = 0.03;
+        this.gas = new MuzzleGas(scene);
+        this._camPos = new THREE.Vector3();
 
         // Flashlight spill bouncing back onto the gun and gloves (no shadows, very short range)
         this.spillIntensity = 0.12;
@@ -3466,30 +3619,6 @@
         this.spillLight.position.set(0.14, -0.03, -0.45); // front-side: avoids a mirror glare on the flat slide top
         this.gunGroup.add(this.spillLight);
 
-        const flashCanvas = makeCanvas(128, 128);
-        const fCtx = flashCanvas.getContext('2d');
-        const fg = fCtx.createRadialGradient(64, 64, 3, 64, 64, 60);
-        fg.addColorStop(0, 'rgba(255, 250, 232, 1)');
-        fg.addColorStop(0.28, 'rgba(255, 214, 138, 0.85)');
-        fg.addColorStop(0.65, 'rgba(220, 132, 54, 0.22)');
-        fg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        fCtx.fillStyle = fg;
-        fCtx.fillRect(0, 0, 128, 128);
-        const flashMat = new THREE.MeshBasicMaterial({
-          map: new THREE.CanvasTexture(flashCanvas),
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide
-        });
-        this.muzzleFlashGroup = new THREE.Group();
-        this.muzzleFlashGroup.position.set(0, 0.012, -0.209);
-        const fp1 = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), flashMat);
-        const fp2 = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.12), flashMat);
-        fp2.rotation.y = Math.PI / 2;
-        this.muzzleFlashGroup.add(fp1, fp2);
-        this.muzzleFlashGroup.visible = false;
-        this.gunGroup.add(this.muzzleFlashGroup);
 
         // Shadow Caster #1: CLEAN Optical Tactical Flashlight (SpotLight + Fresnel Volumetric Cone)
         this.flashlightOn = true;
@@ -3561,10 +3690,16 @@
         // instead of spinning on the slide
         this.motionPivot = new THREE.Vector3(-0.012, -0.075, 0.075);
         const S = (k, d) => new Spring(k, d);
-        // Shot kick: peaks about 0.07 s after the shot and is mostly back within ~0.25 s
+        // Small jolts from reload contacts (the shot itself uses the authored recoil curves below)
         this.kick = { x: S(240, 22), y: S(240, 22), z: S(260, 23), p: S(215, 20), yw: S(200, 20), r: S(190, 18) };
-        // The hands hauling the gun back on target after a shot: slow, nearly critically damped
-        this.settle = { x: S(42, 12), y: S(42, 12), p: S(42, 12) };
+        // Shots in flight (ring buffer; rapid fire overlaps them)
+        this.shots = Array.from({ length: 6 }, () => ({ on: false, t: 0, p: 0, z: 0, y: 0, dy: 0, r: 0, yw: 0, x: 0 }));
+        this.shotCursor = 0;
+        this.now = 0;
+        // Readiness: 0 = low ready (muzzle down), 1 = aiming (right mouse held)
+        this.aiming = false;
+        this.aimW = 0;
+        this.reloadW = 0;
         // Body inertia: the gun chases its pose target (breath, drift, gait, sprint, stance) with lag and overshoot
         this.inertia = { x: S(130, 16), y: S(130, 16), z: S(110, 15), p: S(150, 17), yw: S(140, 17), r: S(120, 14) };
         // Reload gun pose follows its keyframe spline through a spring for follow-through
@@ -3652,8 +3787,11 @@
         this.fireCooldown = 0;
         this.flashTimer = 0;
         this.muzzleLight.intensity = 0;
-        this.muzzleFlashGroup.visible = false;
-        for (const group of [this.kick, this.settle, this.inertia, this.reloadSpring]) for (const k in group) group[k].reset();
+        for (const group of [this.kick, this.inertia, this.reloadSpring]) for (const k in group) group[k].reset();
+        for (const s of this.shots) s.on = false;
+        this.gas.reset();
+        this.aiming = false;
+        this.aimW = this.reloadW = 0;
         this.sprintW = 0;
         this.slideOffset = 0;
         this.swayX = this.swayY = 0;
@@ -4011,26 +4149,26 @@
         this.ammo--;
         this.fireCooldown = 0.17;
 
-        // Hard kick: the gun flips up and drives back into the hands, twisting a little differently every shot
+        // Recoil follows the authored curves; each shot gets its own amplitudes and twist
         const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
-        const K = this.kick;
-        K.p.v += rnd(8.0, 10.0);
-        K.z.v += rnd(1.05, 1.35);
-        K.y.v += rnd(0.25, 0.4);
-        K.r.v += rnd(-2.2, 3.4);
-        K.yw.v += rnd(-1.5, 1.5);
-        K.x.v += rnd(-0.12, 0.12);
-        // ...then the hands haul it back down a little more slowly, never to exactly the same spot
-        this.settle.p.v += rnd(0.7, 1.0);
-        this.settle.y.v += rnd(0.03, 0.06);
-        this.settle.x.v += rnd(-0.05, 0.05);
+        const s = this.shots[this.shotCursor];
+        this.shotCursor = (this.shotCursor + 1) % this.shots.length;
+        s.on = true;
+        s.t = this.now;
+        s.p = rnd(0.27, 0.34);
+        s.z = rnd(0.055, 0.07);
+        s.dy = rnd(0.007, 0.01);
+        s.y = rnd(0.008, 0.013);
+        s.r = rnd(-0.05, 0.085);
+        // Sideways swing: mostly to the right (as in the reference), sometimes the other way
+        const side = Math.random() < 0.75 ? 1 : -1;
+        s.x = side * rnd(0.005, 0.009);
+        s.yw = -side * rnd(0.01, 0.025);
         this.slideOffset = 0.044;
 
-        // 45ms muzzle flash
-        this.flashTimer = 0.045;
-        this.muzzleLight.intensity = 18.0;
-        this.muzzleFlashGroup.visible = true;
-        this.muzzleFlashGroup.rotation.z = Math.random() * Math.PI * 2;
+        // Two frames of warm light on the room and the gun; no visible flame
+        this.flashTimer = FLASH_TIME;
+        this.muzzleLight.intensity = 10.0;
 
         audio.playGunshot();
 
@@ -4040,8 +4178,8 @@
         this.muzzleAnchor.getWorldQuaternion(_q1);
         _v2.copy(_fwd).applyQuaternion(_q1).normalize();
 
-        // Muzzle smoke puff
-        destruction.spawnPuff(_v1, _v2, 2, 0x999d96, 0.14, 0.72, 0.42);
+        // Thin gas jets from the muzzle, gone within a few frames (no lingering smoke in the reference)
+        this.gas.spawn(_v1, _v2);
 
         // Eject spinning brass casing
         this.ejectAnchor.getWorldPosition(_v3);
@@ -4131,14 +4269,27 @@
           if (this.flashTimer <= 0) {
             this.flashTimer = 0;
             this.muzzleLight.intensity = 0;
-            this.muzzleFlashGroup.visible = false;
           }
         }
 
-        // Shot kick and the slower haul back on target
-        const K = this.kick, St = this.settle, I = this.inertia;
+        // Recoil: sum the authored curves of every shot still in flight (rapid fire overlaps them)
+        this.now += dt;
+        let rx = 0, ry = 0, rz = 0, rp = 0, ryw = 0, rr = 0;
+        for (const s of this.shots) {
+          if (!s.on) continue;
+          const st = this.now - s.t;
+          if (st > RECOIL_END) { s.on = false; continue; }
+          const back = curveAt(CURVE_BACK, st), flip = curveAt(CURVE_FLIP, st), sway = curveAt(CURVE_SWAY, st);
+          rz += back * s.z;
+          rx += sway * s.x;
+          ry += flip * s.y - back * s.dy; // the hands sink as they are driven back while the muzzle rises
+          rp += flip * s.p;
+          ryw += sway * s.yw;
+          rr += flip * s.r;
+        }
+        // Reload contact jolts
+        const K = this.kick, I = this.inertia;
         for (const c in K) K[c].step(dt);
-        for (const c in St) St[c].step(dt);
 
         // Weapon sway & lag from mouse inertia
         this.swayX = THREE.MathUtils.lerp(this.swayX, THREE.MathUtils.clamp(-mouseDX * 0.0005, -0.025, 0.025), Math.min(1, dt * 11));
@@ -4167,8 +4318,13 @@
         const sprintOn = isSprinting && !this.reloading ? 1 : 0;
         this.sprintW += (sprintOn - this.sprintW) * (1 - Math.exp(-dt * (sprintOn ? 6.5 : 4.2)));
         const sw = this.sprintW * this.sprintW * (3 - 2 * this.sprintW);
-        // Gait: a figure-eight, side to side once per two steps and down on every footfall
-        const wa = (gait.amp || 0) * (gait.blend || 0), ph = gait.phase || 0;
+        // Readiness: low ready by default, raised while aiming (right mouse); the reload works from the neutral pose
+        const aimOn = this.aiming && !this.reloading && this.sprintW < 0.3 ? 1 : 0;
+        this.aimW += (aimOn - this.aimW) * (1 - Math.exp(-dt * (aimOn ? 10 : 5.5)));
+        this.reloadW += ((this.reloading ? 1 : 0) - this.reloadW) * (1 - Math.exp(-dt * 8));
+        const aw = this.aimW * this.aimW * (3 - 2 * this.aimW), ready = 1 - this.reloadW;
+        // Gait: a figure-eight, side to side once per two steps and down on every footfall (steadier when aiming)
+        const wa = (gait.amp || 0) * (gait.blend || 0) * (1 - 0.45 * aw), ph = gait.phase || 0;
         const fx = Math.sin(ph * 0.5) * (0.009 + sw * 0.016) * wa;
         const fy = Math.sin(ph) * (0.0045 + sw * 0.010) * wa;
         // Slow wandering of the hands (noise, not sine), breathing, and a fine tremor that grows with fear
@@ -4194,23 +4350,34 @@
         // Low carry while sprinting: muzzle down and turned in, gun pulled toward the chest
         tx -= sw * 0.025; ty -= sw * 0.018; tz += sw * 0.02;
         tp -= sw * 0.30; tyw += sw * 0.34; tr += sw * 0.55;
+        // Low ready: muzzle down, gun a little lower and canted in. Aiming: up toward the line of sight, arms out
+        tx += (-0.004 + 0.004 * aw) * ready;
+        ty += (-0.012 + 0.038 * aw) * ready;
+        tz += (0.005 - 0.017 * aw) * ready;
+        tp += (-0.17 + 0.18 * aw) * ready;
+        tyw += 0.03 * (1 - aw) * ready;
+        tr += 0.04 * (1 - aw) * ready;
         const ix = I.x.step(dt, tx), iy = I.y.step(dt, ty), iz = I.z.step(dt, tz);
         const ip = I.p.step(dt, tp), iyw = I.yw.step(dt, tyw), ir = I.r.step(dt, tr);
 
         // Gun leads the camera toward the look target
         this.pivot.position.set(
-          this.basePos.x + this.swayX + ix + aimYaw * 0.16 + gp[0] + K.x.p + St.x.p,
-          this.basePos.y + this.swayY + iy + aimPitch * 0.12 + gp[1] + K.y.p + St.y.p,
-          this.basePos.z + iz + gp[2] + K.z.p
+          this.basePos.x + this.swayX + ix + aimYaw * 0.16 + gp[0] + K.x.p + rx,
+          this.basePos.y + this.swayY + iy + aimPitch * 0.12 + gp[1] + K.y.p + ry,
+          this.basePos.z + iz + gp[2] + K.z.p + rz
         );
 
         this.pivot.rotation.order = 'YXZ';
-        this.pivot.rotation.y = aimYaw * 0.92 + this.swayX * 1.8 + gp[4] + iyw + K.yw.p;
-        this.pivot.rotation.x = aimPitch * 0.92 + gp[3] + ip + K.p.p + St.p.p;
-        this.pivot.rotation.z = gp[5] - this.swayX * 2.2 - aimYaw * 0.25 + ir + K.r.p;
+        this.pivot.rotation.y = aimYaw * 0.92 + this.swayX * 1.8 + gp[4] + iyw + K.yw.p + ryw;
+        this.pivot.rotation.x = aimPitch * 0.92 + gp[3] + ip + K.p.p + rp;
+        this.pivot.rotation.z = gp[5] - this.swayX * 2.2 - aimYaw * 0.25 + ir + K.r.p + rr;
         // Rotate about the wrists rather than the pivot origin: shift by (P - R·P)
         _v1.copy(this.motionPivot).applyQuaternion(this.pivot.quaternion);
         this.pivot.position.add(this.motionPivot).sub(_v1);
+
+        // Muzzle gas: lit by the flashlight (or the flash itself), dark otherwise
+        this.camera.getWorldPosition(this._camPos);
+        this.gas.update(dt, this._camPos, this.flashlightOn ? 0.75 : 0.08, this.flashTimer > 0);
 
         // Hands, magazine and arms follow the posed gun
         this.pivot.updateWorldMatrix(true, true);
@@ -4758,15 +4925,13 @@
         this.bindEvents();
         this.updateOSDClock();
 
-        // Compile every shader up front (incl. the hidden muzzle flash) so the first shot does not stutter
+        // Compile every shader up front (incl. the parked muzzle smoke) so the first shot does not stutter
         // Target the composer's buffer: the scene renders there (linear output), not to the canvas
-        this.weapon.muzzleFlashGroup.visible = true;
         this.renderer.setRenderTarget(this.composer.readBuffer);
         this.camera.layers.enableAll(); // include the viewmodel layer
         this.renderer.compile(this.scene, this.camera);
         this.camera.layers.set(0);
         this.renderer.setRenderTarget(null);
-        this.weapon.muzzleFlashGroup.visible = false;
 
         this.animate = this.animate.bind(this);
         this.animate();
@@ -4886,10 +5051,12 @@
           y: { pos: 0, vel: 0, k: 90, d: 11 },
           pitch: { pos: 0, vel: 0, k: 110, d: 12 },
           roll: { pos: 0, vel: 0, k: 70, d: 8 },
-          // Shot jolt of the camera itself (kept apart from the footfall springs: the hands do not fight it)
-          shotPitch: { pos: 0, vel: 0, k: 160, d: 15 },
-          shotYaw: { pos: 0, vel: 0, k: 140, d: 14 },
-          shotRoll: { pos: 0, vel: 0, k: 120, d: 12 }
+          // Shot: the body takes the recoil (kept apart from the footfall springs). Critically damped, so it
+          // rises and falls in one motion: in the reference the view lifts ~0.6°, peaks ~130 ms, settles by ~0.3 s
+          shotPitch: { pos: 0, vel: 0, k: 64, d: 16 },
+          shotYaw: { pos: 0, vel: 0, k: 64, d: 16 },
+          shotRoll: { pos: 0, vel: 0, k: 64, d: 16 },
+          shotBack: { pos: 0, vel: 0, k: 100, d: 20 }
         };
         this.playerVel = new THREE.Vector3();
         this.localVel = { f: 0, s: 0 };
@@ -5019,6 +5186,7 @@
           } else {
             this.isPlaying = false;
             this.keys.w = this.keys.a = this.keys.s = this.keys.d = this.keys.shift = false;
+            this.weapon.aiming = false;
             if (!this.isDead && this.startOverlay.classList.contains('hidden')) {
               this.pauseOverlay.classList.remove('hidden');
               this.audio.suspend();
@@ -5039,19 +5207,23 @@
           this.lookPitch = THREE.MathUtils.clamp(this.lookPitch - dy * sens, -1.08, 1.08);
         });
 
+        // Left: fire (from wherever the gun points, low ready or aimed). Right (held): raise the gun to aim.
         window.addEventListener('mousedown', (e) => {
-          if (!this.isPlaying || e.button !== 0) return;
-          const fired = this.weapon.tryFire(this.audio, this.destruction, this.world, this.monster);
-          if (fired) {
-            // Aim climbs and wanders a little for good; the camera jolts up and twists, then settles
-            this.lookPitch = Math.min(1.08, this.lookPitch + 0.016 + Math.random() * 0.012);
-            this.lookYaw += (Math.random() - 0.5) * 0.014;
-            this.kick.shotPitch.vel += 1.2 + Math.random() * 0.4;
-            this.kick.shotYaw.vel += (Math.random() - 0.5) * 1.1;
-            this.kick.shotRoll.vel += (Math.random() - 0.5) * 1.5;
-            this.kick.y.vel -= 0.12;
+          if (!this.isPlaying) return;
+          if (e.button === 0 && this.weapon.tryFire(this.audio, this.destruction, this.world, this.monster)) {
+            // The body takes the shot: the view lifts ~0.6° with a slight twist and a nudge back, in one smooth motion
+            const K = this.kick;
+            K.shotPitch.vel += 0.2 + Math.random() * 0.07;
+            K.shotYaw.vel += (Math.random() - 0.35) * 0.18;
+            K.shotRoll.vel += (Math.random() - 0.5) * 0.25;
+            K.shotBack.vel += 0.1;
           }
+          else if (e.button === 2) this.weapon.aiming = true;
         });
+        window.addEventListener('mouseup', (e) => {
+          if (e.button === 2) this.weapon.aiming = false;
+        });
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
 
         window.addEventListener('keydown', (e) => {
           const c = e.code;
@@ -5111,7 +5283,7 @@
         // 2. Player Movement, Collisions & Weighty Bodycam Rig Motion
         let moveSpeed = 0;
         let strafeInput = 0;
-        const isSprinting = this.keys.shift && this.keys.w && !this.weapon.reloading;
+        const isSprinting = this.keys.shift && this.keys.w && !this.weapon.reloading && !this.weapon.aiming;
 
         // Body speed eases in and out (about 0.1 s), so starts and stops carry weight
         const sinY = Math.sin(this.camYaw);
@@ -5220,7 +5392,8 @@
           this.camYaw + orgShakeYaw + shakeX + K.shotYaw.pos,
           this.camRoll + orgShakeRoll + K.roll.pos + gaitRoll + K.shotRoll.pos
         );
-        // The camera's own shake (not the shot jolt), which the hands partly hold the gun against
+        this.camera.translateZ(K.shotBack.pos); // a few millimetres back
+        // The camera's own shake, which the hands partly hold the gun against
         rig.shakeP = orgShakePitch - K.pitch.pos;
         rig.shakeY = orgShakeYaw;
         rig.shakeR = orgShakeRoll + K.roll.pos + gaitRoll;
@@ -5264,7 +5437,7 @@
         this.camPass.uniforms.uVhsMix.value = this.vhsMix;
         this.camPass.uniforms.uGlitch.value = mInfo.glitch;
         this.camPass.uniforms.uDamage.value = this.damageFlash;
-        this.camPass.uniforms.uFlash.value = Math.max(0, this.weapon.flashTimer / 0.045);
+        this.camPass.uniforms.uFlash.value = Math.max(0, this.weapon.flashTimer / FLASH_TIME);
 
         this.composer.render();
       }
