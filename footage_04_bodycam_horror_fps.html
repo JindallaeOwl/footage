@@ -2891,10 +2891,13 @@
         this.vmCamera.matrixAutoUpdate = false;
         this.vmCamera.matrixWorldAutoUpdate = false;
         this.vmCamera.layers.set(VIEW_LAYER);
+        // [light, scale]: lights dimmed while the gun and hands are drawn (three r160 lights ignore layers)
+        this.vmLightScale = [];
       }
 
       render(renderer, writeBuffer, readBuffer) {
         const cam = this.camera, scene = this.scene, vm = this.vmCamera;
+        for (const ls of this.vmLightScale) { ls[2] = ls[0].intensity; ls[0].intensity *= ls[1]; }
         const bg = scene.background;
         const autoClear = renderer.autoClear, autoShadow = renderer.shadowMap.autoUpdate;
         vm.aspect = cam.aspect;
@@ -2907,12 +2910,42 @@
         renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
         renderer.clearDepth();
         renderer.render(scene, vm);
+        for (const ls of this.vmLightScale) ls[0].intensity = ls[2];
         scene.background = bg;
         renderer.autoClear = autoClear;
         renderer.shadowMap.autoUpdate = autoShadow;
       }
     }
 
+    // Damped spring channel. Semi-implicit Euler, sub-stepped so stiff springs stay stable at low frame rates
+    class Spring {
+      constructor(k, d) { this.k = k; this.d = d; this.p = 0; this.v = 0; }
+      step(dt, target = 0) {
+        const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+        for (let i = 0; i < n; i++) {
+          this.v += (this.k * (target - this.p) - this.d * this.v) * h;
+          this.p += this.v * h;
+        }
+        return this.p;
+      }
+      reset() { this.p = this.v = 0; }
+    }
+
+    // Cubic Hermite through keyed values with time-based (Catmull-Rom) tangents: velocity carries through a key
+    // instead of stopping at it. A key flagged `stop` (and the first and last key) is passed with zero velocity
+    const hermite = (p0, p1, m0, m1, h, s) => {
+      const s2 = s * s, s3 = s2 * s;
+      return (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * h * m0 + (3 * s2 - 2 * s3) * p1 + (s3 - s2) * h * m1;
+    };
+    // get(keys, index, arg) reads the keyed value; static getters keep this allocation-free per frame
+    const keyTangent = (keys, i, get, arg) => {
+      if (i <= 0 || i >= keys.length - 1 || keys[i].stop) return 0;
+      return (get(keys, i + 1, arg) - get(keys, i - 1, arg)) / (keys[i + 1].t - keys[i - 1].t);
+    };
+    const getGunPose = (keys, i, c) => keys[i].gun[c];
+    const AXES = ['x', 'y', 'z'];
+
+    const NO_RIG = { shakeP: 0, shakeY: 0, shakeR: 0, vf: 0, vs: 0, af: 0, as: 0 };
     const _reloadGun = [0, 0, 0, 0, 0, 0];
     const _vmEuler = new THREE.Euler();
     const _vmMat = new THREE.Matrix4();
@@ -3166,7 +3199,7 @@
       const t0 = bone(root, -0.024, -0.006, -0.020, -0.30, 0.62, -0.55); // thumb base: forward, outward, toward the palm
       const t1 = bone(t0, 0, 0, -0.040);
       const t2 = bone(t1, 0, 0, -0.031);
-      add(fingerSegment(0.0112, 0.0096, 0.040), t0, GLOVE);
+      add(fingerSegment(0.0165, 0.0110, 0.040).scale(1.15, 1, 1), t0, GLOVE); // metacarpal sits in the thenar mass, not a thin rod
       add(fingerSegment(0.0096, 0.0087, 0.031), t1, GLOVE);
       add(fingerSegment(0.0087, 0.0074, 0.023), t2, GLOVE);
       fingers.thumb = [t0, t1, t2];
@@ -3400,11 +3433,11 @@
         };
 
         this.grip = {
-          R: { wrist: [0.0295, -0.0372, 0.0901], rot: [-0.035, 0.087, -0.007], knuckles: [0, -CA, SA], back: [1, 0, 0] },
+          R: { wrist: [0.0231, -0.0365, 0.0895], rot: [0.038, 0.079, -0.002], knuckles: [0, -CA, SA], back: [1, 0, 0] },
           L: { wrist: [-0.0657, -0.0478, 0.0628], rot: [0.344, 0.038, 0.044], knuckles: [0, -CA, SA], back: [-0.7, 0, -0.7] },
           fingersR: {
-            index: [0.03, -0.95, -0.81, 0.09], middle: [-0.93, -1.68, -0.57, -0.07], ring: [-0.92, -1.58, -0.72, -0.02],
-            pinky: [-0.75, -0.66, -1.48, 0], thumb: [-0.42, 0.22, 0.19, -0.14, 0.15]
+            index: [-0.03, -0.98, -0.8, 0.11], middle: [-1.02, -1.67, -0.57, -0.06], ring: [-1, -1.57, -0.73, -0.02],
+            pinky: [-0.81, -0.69, -1.47, 0], thumb: [-0.43, 0.2, 0.18, -0.25, 0.26]
           },
           fingersL: {
             index: [-0.49, -1.26, -0.65, -0.13], middle: [-0.46, -1.63, -0.31, -0.04], ring: [-0.46, -1.48, -0.58, 0.1],
@@ -3420,9 +3453,12 @@
         ];
 
         // 40ms Muzzle Flash (PointLight + Layered Organic Starburst Planes)
+        // Lights the room; the viewmodel pass dims it to a faint warm touch on the gun and gloves
+        // (see vmFlashScale), otherwise a light this close blows them out to white
         this.muzzleLight = new THREE.PointLight(0xffdfb0, 0, 14.0, 1.8);
         this.muzzleLight.position.set(0, 0.015, -0.22);
         this.gunGroup.add(this.muzzleLight);
+        this.vmFlashScale = 0.004;
 
         // Flashlight spill bouncing back onto the gun and gloves (no shadows, very short range)
         this.spillIntensity = 0.12;
@@ -3521,10 +3557,19 @@
         // Weapon physics & spring-damper state
         // Held low and compact like real bodycam footage: rear sight about 70% down the frame
         this.basePos = new THREE.Vector3(0.004, -0.1225, -0.32);
-        this.recoilZ = 0;
-        this.recoilVelZ = 0;
-        this.recoilPitch = 0;
-        this.recoilVelPitch = 0;
+        // Every gun motion rotates about a point between the wrists, so the gun swings in an arc with the hands
+        // instead of spinning on the slide
+        this.motionPivot = new THREE.Vector3(-0.012, -0.075, 0.075);
+        const S = (k, d) => new Spring(k, d);
+        // Shot kick: peaks about 0.07 s after the shot and is mostly back within ~0.25 s
+        this.kick = { x: S(240, 22), y: S(240, 22), z: S(260, 23), p: S(215, 20), yw: S(200, 20), r: S(190, 18) };
+        // The hands hauling the gun back on target after a shot: slow, nearly critically damped
+        this.settle = { x: S(42, 12), y: S(42, 12), p: S(42, 12) };
+        // Body inertia: the gun chases its pose target (breath, drift, gait, sprint, stance) with lag and overshoot
+        this.inertia = { x: S(130, 16), y: S(130, 16), z: S(110, 15), p: S(150, 17), yw: S(140, 17), r: S(120, 14) };
+        // Reload gun pose follows its keyframe spline through a spring for follow-through
+        this.reloadSpring = Array.from({ length: 6 }, () => S(240, 21));
+        this.sprintW = 0;
         this.slideOffset = 0;
         this.swayX = 0;
         this.swayY = 0;
@@ -3608,8 +3653,8 @@
         this.flashTimer = 0;
         this.muzzleLight.intensity = 0;
         this.muzzleFlashGroup.visible = false;
-        this.recoilZ = this.recoilVelZ = 0;
-        this.recoilPitch = this.recoilVelPitch = 0;
+        for (const group of [this.kick, this.settle, this.inertia, this.reloadSpring]) for (const k in group) group[k].reset();
+        this.sprintW = 0;
         this.slideOffset = 0;
         this.swayX = this.swayY = 0;
         this.setFlashlight(true);
@@ -3631,37 +3676,50 @@
       buildReloadTimelines() {
         const N = [0, 0, 0, 0, 0, 0];
         // The gun comes up toward the lens and rolls so the magwell is in view
+        // Gun and support hand follow Hermite splines through these keys (velocity carries through a key);
+        // `stop` keys are contact moments passed at rest. The gun pose then runs through a spring for follow-through.
         const TILT = [0.025, 0.095, 0.075, 0.50, 0.14, -0.55];
+        const DROP = [0.030, 0.088, 0.072, 0.47, 0.17, -0.62];  // a touch lower while the hand is away
+        const MEET = [0.018, 0.100, 0.078, 0.54, 0.10, -0.50];  // turns the magwell toward the incoming magazine
+        const SEAT = [0.020, 0.106, 0.074, 0.52, 0.12, -0.52];  // pressed down into the slap
         const HALF = [0.012, 0.048, 0.038, 0.25, 0.07, -0.26];
-        const seat = (d, tx = 0, tz = 0, x = 0) => ({ d, tilt: [tx, tz], x });
+        const START = [0.006, 0.02, 0.016, 0.10, 0.03, -0.10];  // first lift, before the support hand lets go
+        const LOW = [0.004, 0.014, 0.010, 0.07, 0.02, -0.07];   // nearly back down when the support hand regrips
+        const RACK = [0.02, 0.0, -0.05, 0.12, 0.14, -0.30];     // held out and low, so the forearm stays off the lens
+        const seat =(d, tx = 0, tz = 0, x = 0) => ({ d, tilt: [tx, tz], x });
         const prefix = [
-          { t: 0.00, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 },
-          { t: 0.18, gun: TILT, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 1, ease: 'out' },
+          { t: 0.00, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0, stop: true },
+          // The support hand peels off down and out before the gun rolls up toward the lens (otherwise the wrist
+          // and sleeve end point straight at the camera)
+          { t: 0.09, gun: START, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0.5, rThumb: 0.3 },
+          { t: 0.18, gun: TILT, L: { cam: [-0.12, -0.30, -0.28], rot: [0.35, 0, 0.25] }, fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 1, ease: 'out' },
           { t: 0.26, gun: TILT, L: { cam: [-0.15, -0.36, -0.26], rot: [0.5, 0, 0.4] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0, ease: 'in' },
-          { t: 0.50, gun: TILT, L: { cam: [-0.24, -0.52, -0.12], rot: [0.9, 0.2, 0.6] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0 },
-          { t: 0.60, gun: TILT, L: { cam: [-0.23, -0.50, -0.14], rot: [0.9, 0.2, 0.6] }, fl: 'holdMag', mag: 'hand', rIdx: 1, rThumb: 0 },
-          { t: 0.92, gun: TILT, L: 'mag', fl: 'holdMag', mag: seat(-0.105, 0.30, 0.12), rIdx: 1, rThumb: 0, ease: 'out' },
-          { t: 1.06, gun: TILT, L: 'mag', fl: 'holdMag', mag: seat(-0.050, 0.07, 0.03), rIdx: 1, rThumb: 0 },
-          { t: 1.13, gun: TILT, L: 'mag', fl: 'holdMag', mag: seat(-0.056, 0.12, 0.0, 0.002), rIdx: 1, rThumb: 0 }, // catches the magwell edge
-          { t: 1.24, gun: TILT, L: 'mag', fl: 'holdMag', mag: seat(-0.035), rIdx: 1, rThumb: 0 },
-          { t: 1.32, gun: TILT, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0.003), rIdx: 1, rThumb: 0, ease: 'in' },
-          { t: 1.40, gun: TILT, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'out' }
+          { t: 0.50, gun: DROP, L: { cam: [-0.24, -0.52, -0.12], rot: [0.9, 0.2, 0.6] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0 },
+          { t: 0.60, gun: DROP, L: { cam: [-0.23, -0.50, -0.14], rot: [0.9, 0.2, 0.6] }, fl: 'holdMag', mag: 'hand', rIdx: 1, rThumb: 0 },
+          { t: 0.92, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.105, 0.30, 0.12), rIdx: 1, rThumb: 0, ease: 'out' },
+          { t: 1.06, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.050, 0.07, 0.03), rIdx: 1, rThumb: 0 },
+          { t: 1.13, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.056, 0.12, 0.0, 0.002), rIdx: 1, rThumb: 0, stop: true }, // catches the magwell edge
+          { t: 1.24, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.035), rIdx: 1, rThumb: 0 },
+          { t: 1.32, gun: SEAT, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0.003), rIdx: 1, rThumb: 0, ease: 'in' },
+          { t: 1.40, gun: SEAT, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'out', stop: true }
         ];
         const tactical = [
           ...prefix,
-          { t: 1.70, gun: HALF, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'snap' },
+          { t: 1.72, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'snap' },
           { t: 1.95, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
         ];
         const empty = [
           ...prefix.map((k) => ({ ...k, slide: 0.036 })),
-          { t: 1.58, gun: HALF, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
-          { t: 1.74, gun: HALF, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.045 },
-          { t: 2.02, gun: HALF, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'snap' }, // straight back to the grip
+          // Swings out round the left of the gun and comes over the top, instead of cutting through the frame
+          { t: 1.49, gun: RACK, L: 'slide', off: [-0.06, -0.025, -0.02], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
+          { t: 1.58, gun: RACK, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out', stop: true },
+          { t: 1.74, gun: RACK, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.045, stop: true },
+          { t: 2.04, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'snap' }, // straight back to the grip
           { t: 2.30, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
         ];
         this.reloadTimelines = {
-          tactical: { keys: tactical, end: 2.0, events: [[0.16, 'press'], [0.22, 'drop'], [1.31, 'in']] },
-          empty: { keys: empty, end: 2.35, events: [[0.16, 'press'], [0.22, 'drop'], [1.31, 'in'], [1.75, 'release']] }
+          tactical: { keys: tactical, end: 2.0, events: [[0.16, 'press'], [0.22, 'drop'], [1.12, 'catch'], [1.31, 'in']] },
+          empty: { keys: empty, end: 2.35, events: [[0.16, 'press'], [0.22, 'drop'], [1.12, 'catch'], [1.31, 'in'], [1.75, 'release']] }
         };
         this.fingerPoses = {
           relaxed: { index: [-0.55, -0.8, -0.45], middle: [-0.65, -0.9, -0.5], ring: [-0.7, -0.95, -0.5], pinky: [-0.75, -1.0, -0.5], thumb: [-0.05, -0.2, -0.15, 0, 0.35] },
@@ -3671,6 +3729,8 @@
         };
         this.rightIndexOff = [0.02, -0.08, -0.05, 0.32];
         this.rightThumbPress = [-0.55, -0.3, -0.35, 0.1, 0.1];
+        // Added to the grip thumb while the reload runs: joints bend a little so the thumb does not jut out straight
+        this.rightThumbReload = [0, -1.0, -1.0, 0, 0];
         // Overhand grab on the back of the slide: palm on top, fingers over the right flank, thumb on the left
         this.slideGripPos = new THREE.Vector3(-0.072, 0.034, 0.012);
         this.slideGripQuat = handQuaternion(new THREE.Quaternion(), [0, 0, -1], [0, 1, 0], true);
@@ -3680,6 +3740,10 @@
           ma: new THREE.Matrix4(), mb: new THREE.Matrix4(), m: new THREE.Matrix4(), m2: new THREE.Matrix4(),
           pa: new THREE.Vector3(), pb: new THREE.Vector3(), qa: new THREE.Quaternion(), qb: new THREE.Quaternion(),
           s: new THREE.Vector3(),
+          // spline: support-hand world positions at keys k-1..k+2
+          P: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
+          sockA: new THREE.Matrix4(), sockQ: new THREE.Quaternion(), sockP: new THREE.Vector3(), sockS: new THREE.Vector3(),
+          sockQb: new THREE.Quaternion(), sockPb: new THREE.Vector3(),
           inner: {
             m: new THREE.Matrix4(), m2: new THREE.Matrix4(), v: new THREE.Vector3(), s: new THREE.Vector3(),
             q: new THREE.Quaternion(), q2: new THREE.Quaternion(), e: new THREE.Euler(),
@@ -3695,7 +3759,9 @@
         if (L === 'grip') return out.multiplyMatrices(gun, this.handRootL.matrix);
         if (L === 'mag') return out.multiplyMatrices(this.reloadMagTarget(key, r.m2), this.magSocketInv[key.sock || 'hold']);
         if (L === 'slide') {
-          r.m.compose(r.v.copy(this.slideGripPos).setZ(this.slideGripPos.z + slideNow), this.slideGripQuat, r.s.set(1, 1, 1));
+          r.v.copy(this.slideGripPos).setZ(this.slideGripPos.z + slideNow);
+          if (key.off) r.v.x += key.off[0], r.v.y += key.off[1], r.v.z += key.off[2];
+          r.m.compose(r.v, this.slideGripQuat, r.s.set(1, 1, 1));
           return out.multiplyMatrices(gun, r.m);
         }
         // Camera space: the grip orientation as seen from the camera, plus a turn
@@ -3732,18 +3798,31 @@
       }
 
       reloadEvent(name, audio) {
-        if (name === 'press') audio.playClick(2300, 0.07);
-        else if (name === 'drop') {
+        // Each contact jolts the gun a little through the inertia springs
+        const I = this.inertia;
+        if (name === 'press') {
+          audio.playClick(2300, 0.07);
+          I.r.v -= 0.5;
+        } else if (name === 'drop') {
           audio.playReloadStage('out');
           this.spawnDroppedMag();
+          I.y.v += 0.09; // lighter, and the support hand has let go
+          I.p.v += 0.7;
+          I.r.v -= 0.9;
+        } else if (name === 'catch') {
+          I.p.v -= 0.9; // magazine snags the magwell edge
+          I.y.v -= 0.05;
+          I.x.v += 0.03;
         } else if (name === 'in') {
           audio.playReloadStage('in');
-          this.recoilVelPitch += 1.3;
-          this.recoilVelZ -= 0.12;
+          I.y.v += 0.32; // the slap drives the whole gun up
+          I.p.v += 2.2;
+          I.r.v += 0.8;
         } else if (name === 'release') {
           audio.playReloadStage('rack');
-          this.recoilVelZ += 0.35;
-          this.recoilVelPitch += 0.7;
+          this.kick.z.v += 0.5;
+          this.kick.p.v += 2.0;
+          I.r.v -= 0.6;
         }
       }
 
@@ -3809,7 +3888,15 @@
         const a = keys[k], b = keys[k + 1];
         const s = THREE.MathUtils.clamp((T - a.t) / (b.t - a.t), 0, 1);
         const e = RELOAD_EASE[b.ease || 'inout'](s);
-        return { a, b, e };
+        const seg = this._seg || (this._seg = {});
+        seg.keys = keys; seg.k = k; seg.s = s; seg.h = b.t - a.t; seg.a = a; seg.b = b; seg.e = e;
+        return seg;
+      }
+
+      // Spline value of a keyed scalar for the current segment
+      segValue(seg, get, arg) {
+        const keys = seg.keys, k = seg.k;
+        return hermite(get(keys, k, arg), get(keys, k + 1, arg), keyTangent(keys, k, get, arg), keyTangent(keys, k + 1, get, arg), seg.h, seg.s);
       }
 
       // Support hand, magazine, slide hold and finger poses for the current reload segment
@@ -3830,7 +3917,8 @@
         const fr = lerpPose(r.fingersR, this.grip.fingersR, this.grip.fingersR, 0);
         for (let i = 0; i < 5; i++) {
           fr.index[i] += ((this.rightIndexOff[i] || 0) - (this.grip.fingersR.index[i] || 0)) * rIdx;
-          fr.thumb[i] += ((this.rightThumbPress[i] || 0) - (this.grip.fingersR.thumb[i] || 0)) * rThumb;
+          fr.thumb[i] += (this.rightThumbReload[i] || 0) * rIdx * (1 - rThumb);
+          fr.thumb[i] += ((this.rightThumbPress[i] || 0) - fr.thumb[i]) * rThumb;
         }
         poseHand(this.handR, fr);
 
@@ -3843,15 +3931,27 @@
           this.magazine.quaternion.copy(this.magSeatQuat);
           return;
         }
-        const { a, b, e } = seg;
+        const { a, b, e, keys, k } = seg;
         this.gunGroup.updateWorldMatrix(true, false);
         r.gunInv.copy(this.gunGroup.matrixWorld).invert();
         r.l0Inv.copy(this.handRootL.matrix).invert();
 
-        // Support hand: blend the two keys' world targets, then express as the offset group's local transform
+        // Support hand position: Hermite spline through the current world targets of keys k-1..k+2, so the hand
+        // keeps moving through a key instead of stopping at each one. Orientation blends between the two keys.
+        const n = keys.length;
+        for (let j = 0; j < 4; j++) {
+          const idx = Math.min(n - 1, Math.max(0, k - 1 + j));
+          this.reloadHandTarget(keys[idx], this.slideOffset, r.m2).decompose(r.P[j], r.qb, r.s);
+        }
         this.reloadHandTarget(a, this.slideOffset, r.ma).decompose(r.pa, r.qa, r.s);
         this.reloadHandTarget(b, this.slideOffset, r.mb).decompose(r.pb, r.qb, r.s);
-        r.pa.lerp(r.pb, e);
+        const free0 = k > 0 && !a.stop, free1 = k + 1 < n - 1 && !b.stop;
+        const span0 = free0 ? keys[k + 1].t - keys[k - 1].t : 1, span1 = free1 ? keys[k + 2].t - keys[k].t : 1;
+        for (const c of AXES) {
+          const m0 = free0 ? (r.P[2][c] - r.P[0][c]) / span0 : 0;
+          const m1 = free1 ? (r.P[3][c] - r.P[1][c]) / span1 : 0;
+          r.pa[c] = hermite(r.P[1][c], r.P[2][c], m0, m1, seg.h, seg.s);
+        }
         r.qa.slerp(r.qb, e);
         r.m.compose(r.pa, r.qa, r.s.set(1, 1, 1));
         r.m.premultiply(r.gunInv).multiply(r.l0Inv);
@@ -3859,13 +3959,21 @@
         this.leftHand.updateMatrixWorld(true);
         poseHand(this.handL, lerpPose(r.fingersL, poseOf(a.fl), poseOf(b.fl), e));
 
-        // Magazine
+        // Magazine: rides in the support hand whenever the hand holds it, otherwise sits in the magwell
         if (a.mag === 'hidden' || b.mag === 'hidden') {
           this.magazine.visible = false;
         } else {
           this.magazine.visible = true;
-          if (a.mag === 'hand' && b.mag === 'hand') {
-            r.m.multiplyMatrices(this.handRootL.matrixWorld, this.magSockets.hold);
+          if (b.L === 'mag' || (a.mag === 'hand' && b.mag === 'hand')) {
+            const sa = a.L === 'mag' ? (a.sock || 'hold') : 'hold', sb = b.L === 'mag' ? (b.sock || 'hold') : 'hold';
+            if (sa === sb) {
+              r.m.multiplyMatrices(this.handRootL.matrixWorld, this.magSockets[sa]);
+            } else {
+              this.magSockets[sa].decompose(r.sockP, r.sockQ, r.sockS);
+              this.magSockets[sb].decompose(r.sockPb, r.sockQb, r.sockS);
+              r.sockA.compose(r.sockP.lerp(r.sockPb, e), r.sockQ.slerp(r.sockQb, e), r.sockS.set(1, 1, 1));
+              r.m.multiplyMatrices(this.handRootL.matrixWorld, r.sockA);
+            }
           } else {
             this.reloadMagTarget(a, r.ma).decompose(r.pa, r.qa, r.s);
             this.reloadMagTarget(b, r.mb).decompose(r.pb, r.qb, r.s);
@@ -3892,7 +4000,8 @@
       }
 
       tryFire(audio, destruction, world, monster) {
-        if (this.reloading || this.fireCooldown > 0) return false;
+        // Still lowered from a sprint: the gun has to come back up first
+        if (this.reloading || this.fireCooldown > 0 || this.sprintW > 0.4) return false;
         if (this.ammo <= 0) {
           this.fireCooldown = 0.2;
           audio.playClick(2050, 0.14);
@@ -3902,9 +4011,19 @@
         this.ammo--;
         this.fireCooldown = 0.17;
 
-        // Strong realistic vertical muzzle flip + backward kick + slide blowback
-        this.recoilVelZ += 0.94;
-        this.recoilVelPitch += 4.9;
+        // Hard kick: the gun flips up and drives back into the hands, twisting a little differently every shot
+        const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
+        const K = this.kick;
+        K.p.v += rnd(8.0, 10.0);
+        K.z.v += rnd(1.05, 1.35);
+        K.y.v += rnd(0.25, 0.4);
+        K.r.v += rnd(-2.2, 3.4);
+        K.yw.v += rnd(-1.5, 1.5);
+        K.x.v += rnd(-0.12, 0.12);
+        // ...then the hands haul it back down a little more slowly, never to exactly the same spot
+        this.settle.p.v += rnd(0.7, 1.0);
+        this.settle.y.v += rnd(0.03, 0.06);
+        this.settle.x.v += rnd(-0.05, 0.05);
         this.slideOffset = 0.044;
 
         // 45ms muzzle flash
@@ -3993,7 +4112,17 @@
         outDir.copy(this.flashlight.target.position).sub(this.flashlight.position).normalize();
       }
 
-      update(dt, t, aimYaw, aimPitch, gait, isSprinting, mouseDX, mouseDY, proximity, audio) {
+      // A heel strike jolts the hands through the inertia springs
+      onStep(force, side) {
+        const I = this.inertia;
+        I.y.v -= force * 0.32;
+        I.p.v -= force * 0.9;
+        I.r.v += side * force * 0.7;
+        I.x.v += side * force * 0.025;
+      }
+
+      // rig (optional): camera shake angles and local velocity/acceleration of the player, from the game loop
+      update(dt, t, aimYaw, aimPitch, gait, isSprinting, mouseDX, mouseDY, proximity, audio, rig) {
         this.fireCooldown = Math.max(0, this.fireCooldown - dt);
 
         // Muzzle flash decay
@@ -4006,22 +4135,20 @@
           }
         }
 
-        // Spring-damper recoil physics
-        const kZ = 145, dZ = 16;
-        const kP = 125, dP = 15;
-        this.recoilVelZ += (-kZ * this.recoilZ - dZ * this.recoilVelZ) * dt;
-        this.recoilZ += this.recoilVelZ * dt;
-        this.recoilVelPitch += (-kP * this.recoilPitch - dP * this.recoilVelPitch) * dt;
-        this.recoilPitch += this.recoilVelPitch * dt;
+        // Shot kick and the slower haul back on target
+        const K = this.kick, St = this.settle, I = this.inertia;
+        for (const c in K) K[c].step(dt);
+        for (const c in St) St[c].step(dt);
 
         // Weapon sway & lag from mouse inertia
         this.swayX = THREE.MathUtils.lerp(this.swayX, THREE.MathUtils.clamp(-mouseDX * 0.0005, -0.025, 0.025), Math.min(1, dt * 11));
         this.swayY = THREE.MathUtils.lerp(this.swayY, THREE.MathUtils.clamp(mouseDY * 0.0005, -0.022, 0.022), Math.min(1, dt * 11));
 
-        // Reload choreography (tactical: swap the magazine; empty: swap, then rack the locked slide)
+        // Reload choreography (tactical: swap the magazine; empty: swap, then rack the locked slide).
+        // The gun pose follows a spline through the keys, then a spring, so it carries through and settles.
         const seg = this.reloading ? this.updateReload(dt, audio) : null;
         const gp = _reloadGun;
-        for (let i = 0; i < 6; i++) gp[i] = seg ? seg.a.gun[i] + (seg.b.gun[i] - seg.a.gun[i]) * seg.e : 0;
+        for (let i = 0; i < 6; i++) gp[i] = this.reloadSpring[i].step(dt, seg ? this.segValue(seg, getGunPose, i) : 0);
 
         // Slide: held by the reload, locked back on an empty magazine, otherwise springs home fast
         const sa = seg ? seg.a.slide : undefined, sb = seg ? seg.b.slide : undefined;
@@ -4033,30 +4160,57 @@
         this.slide.position.z = this.slideOffset;
         this.updateDroppedMags(dt, audio);
 
-        // Organic breathing + walking bob + fear tremor when monster is near
-        // Gun follows the walking gait, drifts a little, and lags the camera's footfall drop (inertia)
-        const walkAmp = (isSprinting ? 0.014 : 0.007) * gait.amp * gait.blend;
-        const drift = (seed) => valueNoise2D(t * 0.75, seed) - 0.5;
-        const bobX = Math.cos(gait.phase * 0.5) * walkAmp + drift(11.3) * 0.005;
-        const bobY = Math.abs(Math.sin(gait.phase)) * walkAmp * 1.1 + Math.sin(t * 1.85) * 0.0012 +
-          drift(12.9) * 0.004 - gait.kickVelY * 0.012;
-        const walkRoll = Math.sin(gait.phase * 0.5) * 0.03 * gait.amp * gait.blend;
-
-        const tremorAmp = 0.00055 + proximity * 0.0028;
-        const tremorX = Math.sin(t * 27.3) * tremorAmp;
-        const tremorY = Math.cos(t * 31.7) * tremorAmp;
+        // ---- Pose target for the body-inertia springs ----
+        const rg = rig || NO_RIG;
+        const clamp = THREE.MathUtils.clamp;
+        // Sprint: the gun drops to a low, canted carry quickly, and takes a moment to come back up
+        const sprintOn = isSprinting && !this.reloading ? 1 : 0;
+        this.sprintW += (sprintOn - this.sprintW) * (1 - Math.exp(-dt * (sprintOn ? 6.5 : 4.2)));
+        const sw = this.sprintW * this.sprintW * (3 - 2 * this.sprintW);
+        // Gait: a figure-eight, side to side once per two steps and down on every footfall
+        const wa = (gait.amp || 0) * (gait.blend || 0), ph = gait.phase || 0;
+        const fx = Math.sin(ph * 0.5) * (0.009 + sw * 0.016) * wa;
+        const fy = Math.sin(ph) * (0.0045 + sw * 0.010) * wa;
+        // Slow wandering of the hands (noise, not sine), breathing, and a fine tremor that grows with fear
+        const nz = (speed, seed) => valueNoise2D(t * speed, seed) - 0.5;
+        const breath = Math.sin(t * 1.85);
+        const trem = 0.0010 + proximity * 0.0045;
+        let tx = fx + nz(0.45, 21.7) * 0.006 + nz(7.0, 31.1) * trem;
+        let ty = fy + breath * 0.0016 + nz(0.5, 23.1) * 0.005 + nz(7.6, 33.7) * trem;
+        let tz = 0;
+        let tp = -fy * 1.6 + Math.sin(t * 1.85 - 0.8) * 0.007 + nz(0.4, 25.3) * 0.026 + nz(8.2, 35.3) * trem * 3;
+        let tyw = -fx * 2.2 + nz(0.35, 27.9) * 0.03 + nz(6.6, 37.9) * trem * 3;
+        let tr = fx * 3.2 + nz(0.3, 29.3) * 0.036;
+        // The chest camera shakes on its own; the hands try to hold the gun on target, so the gun drifts against it
+        tp -= rg.shakeP * 0.55;
+        tyw -= rg.shakeY * 0.55;
+        tr -= rg.shakeR * 0.4;
+        // Moving: the gun lags behind starts, stops and strafes, and leans into a strafe
+        tz += clamp(rg.af * 0.0016, -0.018, 0.018);
+        tp -= clamp(rg.af * 0.0035, -0.04, 0.04);
+        tx -= clamp(rg.as * 0.0012, -0.014, 0.014);
+        tr -= clamp(rg.as * 0.004, -0.05, 0.05) + rg.vs * 0.02;
+        tyw -= rg.vs * 0.008;
+        // Low carry while sprinting: muzzle down and turned in, gun pulled toward the chest
+        tx -= sw * 0.025; ty -= sw * 0.018; tz += sw * 0.02;
+        tp -= sw * 0.30; tyw += sw * 0.34; tr += sw * 0.55;
+        const ix = I.x.step(dt, tx), iy = I.y.step(dt, ty), iz = I.z.step(dt, tz);
+        const ip = I.p.step(dt, tp), iyw = I.yw.step(dt, tyw), ir = I.r.step(dt, tr);
 
         // Gun leads the camera toward the look target
         this.pivot.position.set(
-          this.basePos.x + this.swayX + bobX + tremorX + aimYaw * 0.16 + gp[0],
-          this.basePos.y + this.swayY - bobY + tremorY + aimPitch * 0.12 + gp[1],
-          this.basePos.z + this.recoilZ + gp[2]
+          this.basePos.x + this.swayX + ix + aimYaw * 0.16 + gp[0] + K.x.p + St.x.p,
+          this.basePos.y + this.swayY + iy + aimPitch * 0.12 + gp[1] + K.y.p + St.y.p,
+          this.basePos.z + iz + gp[2] + K.z.p
         );
 
         this.pivot.rotation.order = 'YXZ';
-        this.pivot.rotation.y = aimYaw * 0.92 + this.swayX * 1.8 + gp[4];
-        this.pivot.rotation.x = aimPitch * 0.92 + this.recoilPitch + gp[3] + (isSprinting ? -0.14 : 0);
-        this.pivot.rotation.z = gp[5] - this.swayX * 2.2 - aimYaw * 0.25 + walkRoll;
+        this.pivot.rotation.y = aimYaw * 0.92 + this.swayX * 1.8 + gp[4] + iyw + K.yw.p;
+        this.pivot.rotation.x = aimPitch * 0.92 + gp[3] + ip + K.p.p + St.p.p;
+        this.pivot.rotation.z = gp[5] - this.swayX * 2.2 - aimYaw * 0.25 + ir + K.r.p;
+        // Rotate about the wrists rather than the pivot origin: shift by (P - R·P)
+        _v1.copy(this.motionPivot).applyQuaternion(this.pivot.quaternion);
+        this.pivot.position.add(this.motionPivot).sub(_v1);
 
         // Hands, magazine and arms follow the posed gun
         this.pivot.updateWorldMatrix(true, true);
@@ -4563,6 +4717,7 @@
         this.world = new HospitalWorld(this.scene);
         this.destruction = new DestructionSystem(this.scene);
         this.weapon = new WeaponSystem(this.scene, this.camera);
+        this.vmPass.vmLightScale.push([this.weapon.muzzleLight, this.weapon.vmFlashScale, 0]);
         this.monster = new HorrorEntity(this.scene, this.world);
         // Lights must reach both the world layer and the viewmodel layer
         this.scene.traverse((o) => { if (o.isLight) o.layers.enableAll(); });
@@ -4730,8 +4885,15 @@
         this.kick = {
           y: { pos: 0, vel: 0, k: 90, d: 11 },
           pitch: { pos: 0, vel: 0, k: 110, d: 12 },
-          roll: { pos: 0, vel: 0, k: 70, d: 8 }
+          roll: { pos: 0, vel: 0, k: 70, d: 8 },
+          // Shot jolt of the camera itself (kept apart from the footfall springs: the hands do not fight it)
+          shotPitch: { pos: 0, vel: 0, k: 160, d: 15 },
+          shotYaw: { pos: 0, vel: 0, k: 140, d: 14 },
+          shotRoll: { pos: 0, vel: 0, k: 120, d: 12 }
         };
+        this.playerVel = new THREE.Vector3();
+        this.localVel = { f: 0, s: 0 };
+        this.rig = { shakeP: 0, shakeY: 0, shakeR: 0, vf: 0, vs: 0, af: 0, as: 0 };
       }
 
       resetPlayer() {
@@ -4881,9 +5043,13 @@
           if (!this.isPlaying || e.button !== 0) return;
           const fired = this.weapon.tryFire(this.audio, this.destruction, this.world, this.monster);
           if (fired) {
-            this.lookPitch = Math.min(1.08, this.lookPitch + 0.022);
-            this.kick.pitch.vel += 0.9; // sharp muzzle climb that settles back
-            this.hitShake = Math.max(this.hitShake, 0.055);
+            // Aim climbs and wanders a little for good; the camera jolts up and twists, then settles
+            this.lookPitch = Math.min(1.08, this.lookPitch + 0.016 + Math.random() * 0.012);
+            this.lookYaw += (Math.random() - 0.5) * 0.014;
+            this.kick.shotPitch.vel += 1.2 + Math.random() * 0.4;
+            this.kick.shotYaw.vel += (Math.random() - 0.5) * 1.1;
+            this.kick.shotRoll.vel += (Math.random() - 0.5) * 1.5;
+            this.kick.y.vel -= 0.12;
           }
         });
 
@@ -4947,22 +5113,39 @@
         let strafeInput = 0;
         const isSprinting = this.keys.shift && this.keys.w && !this.weapon.reloading;
 
+        // Body speed eases in and out (about 0.1 s), so starts and stops carry weight
+        const sinY = Math.sin(this.camYaw);
+        const cosY = Math.cos(this.camYaw);
+        _v1.set(0, 0, 0);
         if (this.isPlaying) {
           const fwdIn = (this.keys.w ? 1 : 0) - (this.keys.s ? 1 : 0);
           strafeInput = (this.keys.d ? 1 : 0) - (this.keys.a ? 1 : 0);
-
           if (fwdIn !== 0 || strafeInput !== 0) {
             const targetSpd = isSprinting ? 4.35 : 2.35;
-            const sinY = Math.sin(this.camYaw);
-            const cosY = Math.cos(this.camYaw);
-            _v1.set(-sinY * fwdIn + cosY * strafeInput, 0, -cosY * fwdIn - sinY * strafeInput).normalize();
-            this.playerPos.x += _v1.x * targetSpd * dt;
-            this.playerPos.z += _v1.z * targetSpd * dt;
-            this.world.resolveCollision(this.playerPos, 0.34);
-            moveSpeed = targetSpd;
+            _v1.set(-sinY * fwdIn + cosY * strafeInput, 0, -cosY * fwdIn - sinY * strafeInput).normalize().multiplyScalar(targetSpd);
           }
-
         }
+        const vel = this.playerVel;
+        vel.lerp(_v1, 1 - Math.exp(-dt * (_v1.lengthSq() > 0 ? 9 : 12)));
+        if (vel.lengthSq() < 1e-6) vel.set(0, 0, 0);
+        moveSpeed = vel.length();
+        if (moveSpeed > 0) {
+          this.playerPos.x += vel.x * dt;
+          this.playerPos.z += vel.z * dt;
+          this.world.resolveCollision(this.playerPos, 0.34);
+        }
+        // Speed and acceleration in the view's frame, for the gun's inertia
+        const vf = -sinY * vel.x - cosY * vel.z, vs = cosY * vel.x - sinY * vel.z;
+        const rig = this.rig;
+        if (dt > 0) {
+          const ab = 1 - Math.exp(-dt * 14);
+          rig.af += ((vf - this.localVel.f) / dt - rig.af) * ab;
+          rig.as += ((vs - this.localVel.s) / dt - rig.as) * ab;
+        }
+        this.localVel.f = vf;
+        this.localVel.s = vs;
+        rig.vf = vf;
+        rig.vs = vs;
 
         // Smooth look: the camera eases toward the mouse target, the gun points at the target meanwhile
         const follow = 1 - Math.exp(-dt * 15);
@@ -4991,6 +5174,7 @@
             this.kick.y.vel -= force;
             this.kick.pitch.vel += force * (0.3 + Math.random() * 0.25);
             this.kick.roll.vel += this.stepSide * force * (0.25 + Math.random() * 0.3);
+            this.weapon.onStep(force, this.stepSide);
           } else if (sinStep > -0.2) {
             this.stepSoundFlag = false;
           }
@@ -5029,11 +5213,17 @@
           this.playerPos.y + bobY + breathY + this.kick.y.pos,
           this.playerPos.z - bobX * Math.sin(this.camYaw)
         );
+        const K = this.kick;
+        const gaitRoll = Math.sin(gait.phase * 0.5) * 0.012 * walkAmp;
         this.camera.rotation.set(
-          this.camPitch + orgShakePitch + shakeY - this.kick.pitch.pos,
-          this.camYaw + orgShakeYaw + shakeX,
-          this.camRoll + orgShakeRoll + this.kick.roll.pos + Math.sin(gait.phase * 0.5) * 0.012 * walkAmp
+          this.camPitch + orgShakePitch + shakeY - K.pitch.pos + K.shotPitch.pos,
+          this.camYaw + orgShakeYaw + shakeX + K.shotYaw.pos,
+          this.camRoll + orgShakeRoll + K.roll.pos + gaitRoll + K.shotRoll.pos
         );
+        // The camera's own shake (not the shot jolt), which the hands partly hold the gun against
+        rig.shakeP = orgShakePitch - K.pitch.pos;
+        rig.shakeY = orgShakeYaw;
+        rig.shakeR = orgShakeRoll + K.roll.pos + gaitRoll;
 
         // 3. Monster AI & Proximity Feedback
         this.weapon.getFlashlightWorldRay(_v4, _v5);
@@ -5047,7 +5237,7 @@
         // 4. Weapon, Hands & Clean Flashlight Update
         this.weapon.update(
           dt, t, this.aimYaw, this.aimPitch, gait, isSprinting,
-          this.mouseDX, this.mouseDY, mInfo.proximity, this.audio
+          this.mouseDX, this.mouseDY, mInfo.proximity, this.audio, rig
         );
         this.mouseDX = 0;
         this.mouseDY = 0;
