@@ -962,6 +962,8 @@
 
           col = acesFilm(col) + vec3(overClip * 0.96, overClip * 0.98, overClip);
           col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+          // Shadow lift: raise the darkest tones so shapes read, leave highlights and the muzzle flash alone
+          col = pow(col, vec3(0.86));
 
           // 6. Realistic Ultra-Desaturated Palette + Mode Tint
           float luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -2088,7 +2090,6 @@
           this.shootables.push(info.mesh);
         }
         this.fluorescentAlive = true;
-        this.fluorescentLight.visible = true;
         this.flickerVal = 0.5;
         this.flickerTimer = 0;
       }
@@ -2576,8 +2577,8 @@
           }
           if (info.type === 'fluorescent') {
             this.fluorescentAlive = false;
+            // Keep the light in the scene (intensity 0): hiding it changes the light count and recompiles every shader
             this.fluorescentLight.intensity = 0;
-            this.fluorescentLight.visible = false;
           }
           return true;
         }
@@ -2842,7 +2843,8 @@
         camera.add(this.pivot);
 
         // Tactical materials (strictly realistic matte gunmetal & worn fabric gloves)
-        const gunmetal = new THREE.MeshStandardMaterial({ color: 0x232527, metalness: 0.86, roughness: 0.34 });
+        // Moderate metalness: with no environment map, near-full metal renders almost black
+        const gunmetal = new THREE.MeshStandardMaterial({ color: 0x2c2f31, metalness: 0.5, roughness: 0.68 });
         const polymer = new THREE.MeshStandardMaterial({ color: 0x161718, metalness: 0.18, roughness: 0.82 });
         const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1c1d1b, metalness: 0.05, roughness: 0.92 });
         const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x222522, roughness: 0.95 });
@@ -2943,6 +2945,12 @@
         this.muzzleLight.position.set(0, 0.015, -0.22);
         this.gunGroup.add(this.muzzleLight);
 
+        // Flashlight spill bouncing back onto the gun and gloves (no shadows, very short range)
+        this.spillIntensity = 0.12;
+        this.spillLight = new THREE.PointLight(0xe8e6de, this.spillIntensity, 1.2, 2.0);
+        this.spillLight.position.set(0.14, -0.03, -0.45); // front-side: avoids a mirror glare on the flat slide top
+        this.gunGroup.add(this.spillLight);
+
         const flashCanvas = makeCanvas(128, 128);
         const fCtx = flashCanvas.getContext('2d');
         const fg = fCtx.createRadialGradient(64, 64, 3, 64, 64, 60);
@@ -2970,9 +2978,10 @@
 
         // Shadow Caster #1: CLEAN Optical Tactical Flashlight (SpotLight + Fresnel Volumetric Cone)
         this.flashlightOn = true;
-        this.flashlightAngle = Math.PI * 0.24;
+        this.flashlightAngle = Math.PI * 0.28;
         this.flashlightRange = 25.0;
-        this.flashlight = new THREE.SpotLight(0xeeeae0, 16.5, this.flashlightRange, this.flashlightAngle, 0.60, 1.55);
+        this.flashlightIntensity = 24;
+        this.flashlight = new THREE.SpotLight(0xeeeae0, this.flashlightIntensity,this.flashlightRange, this.flashlightAngle, 0.60, 1.55);
         this.flashlight.map = createCleanFlashlightCookie();
         this.flashlight.castShadow = true;
         this.flashlight.shadow.mapSize.set(1024, 1024);
@@ -3031,7 +3040,7 @@
         this.lightInitialized = false;
 
         // Weapon physics & spring-damper state
-        this.basePos = new THREE.Vector3(0.088, -0.118, -0.275);
+        this.basePos = new THREE.Vector3(0.022, -0.15, -0.3); // held slightly below screen centre
         this.recoilZ = 0;
         this.recoilVelZ = 0;
         this.recoilPitch = 0;
@@ -3069,7 +3078,9 @@
 
       setFlashlight(on) {
         this.flashlightOn = on;
-        this.flashlight.visible = on;
+        // Dim instead of hiding: toggling visibility changes the light count and recompiles every shader
+        this.flashlight.intensity = on ? this.flashlightIntensity : 0;
+        this.spillLight.intensity = on ? this.spillIntensity : 0;
         this.volBeam.visible = on;
       }
 
@@ -3189,7 +3200,7 @@
         outDir.copy(this.flashlight.target.position).sub(this.flashlight.position).normalize();
       }
 
-      update(dt, t, aimYaw, aimPitch, moveSpeed, isSprinting, mouseDX, mouseDY, proximity, audio) {
+      update(dt, t, aimYaw, aimPitch, gait, isSprinting, mouseDX, mouseDY, proximity, audio) {
         this.fireCooldown = Math.max(0, this.fireCooldown - dt);
 
         // Muzzle flash decay
@@ -3267,16 +3278,19 @@
         this.leftHand.position.set(0, leftHandY, leftHandZ);
 
         // Organic breathing + walking bob + fear tremor when monster is near
-        const bobFreq = isSprinting ? 11.4 : 7.0;
-        const bobAmp = moveSpeed > 0.1 ? (isSprinting ? 0.015 : 0.0075) : 0.0014;
-        const bobX = Math.cos(t * bobFreq * 0.5) * bobAmp;
-        const bobY = Math.abs(Math.sin(t * bobFreq * 0.5)) * bobAmp * 1.15;
+        // Gun follows the walking gait, drifts a little, and lags the camera's footfall drop (inertia)
+        const walkAmp = (isSprinting ? 0.014 : 0.007) * gait.amp * gait.blend;
+        const drift = (seed) => valueNoise2D(t * 0.75, seed) - 0.5;
+        const bobX = Math.cos(gait.phase * 0.5) * walkAmp + drift(11.3) * 0.005;
+        const bobY = Math.abs(Math.sin(gait.phase)) * walkAmp * 1.1 + Math.sin(t * 1.85) * 0.0012 +
+          drift(12.9) * 0.004 - gait.kickVelY * 0.012;
+        const walkRoll = Math.sin(gait.phase * 0.5) * 0.03 * gait.amp * gait.blend;
 
         const tremorAmp = 0.00055 + proximity * 0.0028;
         const tremorX = Math.sin(t * 27.3) * tremorAmp;
         const tremorY = Math.cos(t * 31.7) * tremorAmp;
 
-        // Position gun in Free-Aim Deadzone space
+        // Gun leads the camera toward the look target
         this.pivot.position.set(
           this.basePos.x + this.swayX + bobX + tremorX + aimYaw * 0.16,
           this.basePos.y + this.swayY - bobY + tremorY + rDropY + aimPitch * 0.12,
@@ -3286,7 +3300,7 @@
         this.pivot.rotation.order = 'YXZ';
         this.pivot.rotation.y = aimYaw * 0.92 + this.swayX * 1.8;
         this.pivot.rotation.x = aimPitch * 0.92 + this.recoilPitch + rPitch + (isSprinting ? -0.14 : 0);
-        this.pivot.rotation.z = rRoll - this.swayX * 2.2 - aimYaw * 0.25;
+        this.pivot.rotation.z = rRoll - this.swayX * 2.2 - aimYaw * 0.25 + walkRoll;
 
         // Sync CLEAN Tactical Flashlight & Volumetric Beam with slight hand inertia lag
         this.pivot.updateWorldMatrix(true, true);
@@ -3763,7 +3777,8 @@
         this.scene.fog = new THREE.FogExp2(0x030403, 0.115);
 
         // Near-zero ambient light
-        this.scene.add(new THREE.AmbientLight(0x161a18, 0.14));
+        // Low ambient so nearby walls read faintly in the dark; fog still swallows the distance
+        this.scene.add(new THREE.AmbientLight(0x262b28, 1.0));
 
         // Bodycam Camera (FOV 84°)
         this.camera = new THREE.PerspectiveCamera(84, window.innerWidth / window.innerHeight, 0.05, 45);
@@ -3804,9 +3819,10 @@
         this.camPitch = 0;
         this.aimYaw = 0;
         this.aimPitch = 0;
-        this.deadzoneYaw = 0.14;
-        this.deadzonePitch = 0.095;
+        this.lookYaw = 0; // where the mouse points; the camera eases toward it
+        this.lookPitch = 0;
         this.camRoll = 0;
+        this.resetRigMotion();
         this.hitShake = 0;
         this.headBobPhase = 0;
         this.stepSoundFlag = false;
@@ -3821,6 +3837,14 @@
         this.resetPlayer();
         this.bindEvents();
         this.updateOSDClock();
+
+        // Compile every shader up front (incl. the hidden muzzle flash) so the first shot does not stutter
+        // Target the composer's buffer: the scene renders there (linear output), not to the canvas
+        this.weapon.muzzleFlashGroup.visible = true;
+        this.renderer.setRenderTarget(this.composer.readBuffer);
+        this.renderer.compile(this.scene, this.camera);
+        this.renderer.setRenderTarget(null);
+        this.weapon.muzzleFlashGroup.visible = false;
 
         this.animate = this.animate.bind(this);
         this.animate();
@@ -3931,6 +3955,18 @@
         this.scene.add(this.dustPoints);
       }
 
+      // Walking gait and footfall springs of the handheld rig
+      resetRigMotion() {
+        this.gait = { phase: 0, blend: 0, amp: 1, kickVelY: 0 };
+        this.stepAmp = 1;
+        this.stepSide = 1;
+        this.kick = {
+          y: { pos: 0, vel: 0, k: 90, d: 11 },
+          pitch: { pos: 0, vel: 0, k: 110, d: 12 },
+          roll: { pos: 0, vel: 0, k: 70, d: 8 }
+        };
+      }
+
       resetPlayer() {
         this.world.gridToWorld(5, 11, this.playerPos);
         this.playerPos.y = 1.56; // realistic chest/collar bodycam mount height
@@ -3938,6 +3974,9 @@
         this.camPitch = 0;
         this.aimYaw = 0;
         this.aimPitch = 0;
+        this.lookYaw = 0;
+        this.lookPitch = 0;
+        this.resetRigMotion();
         this.playerHP = 100;
         this.damageFlash = 0;
         this.hitShake = 0;
@@ -4065,35 +4104,18 @@
           this.mouseDX += dx;
           this.mouseDY += dy;
 
-          // Unrecord-style Free-Aim Deadzone: hands aim first, camera turns at deadzone edge
+          // Mouse sets the look target; the camera eases toward it each frame and the gun leads
           const sens = 0.00205;
-          this.aimYaw -= dx * sens;
-          this.aimPitch -= dy * sens;
-
-          if (this.aimYaw > this.deadzoneYaw) {
-            this.camYaw += (this.aimYaw - this.deadzoneYaw);
-            this.aimYaw = this.deadzoneYaw;
-          } else if (this.aimYaw < -this.deadzoneYaw) {
-            this.camYaw += (this.aimYaw + this.deadzoneYaw);
-            this.aimYaw = -this.deadzoneYaw;
-          }
-
-          if (this.aimPitch > this.deadzonePitch) {
-            this.camPitch += (this.aimPitch - this.deadzonePitch);
-            this.aimPitch = this.deadzonePitch;
-          } else if (this.aimPitch < -this.deadzonePitch) {
-            this.camPitch += (this.aimPitch + this.deadzonePitch);
-            this.aimPitch = -this.deadzonePitch;
-          }
-
-          this.camPitch = THREE.MathUtils.clamp(this.camPitch, -1.08, 1.08);
+          this.lookYaw -= dx * sens;
+          this.lookPitch = THREE.MathUtils.clamp(this.lookPitch - dy * sens, -1.08, 1.08);
         });
 
         window.addEventListener('mousedown', (e) => {
           if (!this.isPlaying || e.button !== 0) return;
           const fired = this.weapon.tryFire(this.audio, this.destruction, this.world, this.monster);
           if (fired) {
-            this.camPitch = Math.min(1.12, this.camPitch + 0.022);
+            this.lookPitch = Math.min(1.08, this.lookPitch + 0.022);
+            this.kick.pitch.vel += 0.9; // sharp muzzle climb that settles back
             this.hitShake = Math.max(this.hitShake, 0.055);
           }
         });
@@ -4173,32 +4195,60 @@
             moveSpeed = targetSpd;
           }
 
-          // Subtle natural camera follow into deadzone when moving
-          if (moveSpeed > 0.1) {
-            this.camYaw += this.aimYaw * dt * 1.45;
-            this.aimYaw *= Math.max(0, 1 - dt * 1.45);
-          }
         }
 
-        // Organic Multi-Frequency Bodycam Shake, Breathing & Footstep Head-Bob
-        const bobFreq = isSprinting ? 11.4 : 7.0;
-        let bobY = 0, bobX = 0;
-        if (moveSpeed > 0.1) {
-          this.headBobPhase += dt * bobFreq;
-          const sinStep = Math.sin(this.headBobPhase);
-          bobY = Math.abs(sinStep) * (isSprinting ? 0.068 : 0.036);
-          bobX = Math.cos(this.headBobPhase * 0.5) * (isSprinting ? 0.032 : 0.016);
+        // Smooth look: the camera eases toward the mouse target, the gun points at the target meanwhile
+        const follow = 1 - Math.exp(-dt * 15);
+        this.camYaw += (this.lookYaw - this.camYaw) * follow;
+        this.camPitch += (this.lookPitch - this.camPitch) * follow;
+        this.aimYaw = THREE.MathUtils.clamp(this.lookYaw - this.camYaw, -0.12, 0.12);
+        this.aimPitch = THREE.MathUtils.clamp(this.lookPitch - this.camPitch, -0.09, 0.09);
+        this.camYaw = this.lookYaw - this.aimYaw;
+        this.camPitch = this.lookPitch - this.aimPitch;
+
+        // Irregular handheld gait: noisy cadence, a different footfall each step, eased start and stop
+        const moving = moveSpeed > 0.1;
+        const gait = this.gait;
+        gait.blend += ((moving ? 1 : 0) - gait.blend) * (1 - Math.exp(-dt * (moving ? 7 : 3.5)));
+        if (moving) {
+          const cadence = (isSprinting ? 11.4 : 7.0) * (1 + (valueNoise2D(t * 0.6, 3.1) - 0.5) * 0.18);
+          gait.phase += dt * cadence;
+          const sinStep = Math.sin(gait.phase);
           if (sinStep < -0.82 && !this.stepSoundFlag) {
             this.stepSoundFlag = true;
             this.audio.playFootstep(isSprinting);
+            // Heel strike: each step lands a little differently
+            this.stepAmp = 0.7 + Math.random() * 0.6;
+            this.stepSide = -this.stepSide;
+            const force = (isSprinting ? 0.55 : 0.3) * this.stepAmp;
+            this.kick.y.vel -= force;
+            this.kick.pitch.vel += force * (0.3 + Math.random() * 0.25);
+            this.kick.roll.vel += this.stepSide * force * (0.25 + Math.random() * 0.3);
           } else if (sinStep > -0.2) {
             this.stepSoundFlag = false;
           }
         }
+        gait.amp += (this.stepAmp - gait.amp) * (1 - Math.exp(-dt * 8));
+        this.headBobPhase = gait.phase;
 
-        const breathY = Math.sin(t * 1.85) * 0.0085 + Math.sin(t * 3.7) * 0.003;
-        const orgShakePitch = (Math.sin(t * 2.3) * 0.0035 + Math.sin(t * 6.1) * 0.0014);
-        const orgShakeYaw = (Math.cos(t * 1.9) * 0.0032 + Math.sin(t * 5.4) * 0.0012);
+        for (const key in this.kick) {
+          const s = this.kick[key];
+          s.vel += (-s.k * s.pos - s.d * s.vel) * dt;
+          s.pos += s.vel * dt;
+        }
+        gait.kickVelY = this.kick.y.vel;
+
+        const walkAmp = gait.amp * gait.blend;
+        const bobY = Math.abs(Math.sin(gait.phase)) * (isSprinting ? 0.05 : 0.026) * walkAmp;
+        const bobX = Math.cos(gait.phase * 0.5) * (isSprinting ? 0.026 : 0.013) * walkAmp;
+
+        // Breathing plus slow wandering of a hand-held / chest-mounted camera (noise, not sine)
+        const n = (speed, seed) => valueNoise2D(t * speed, seed) - 0.5;
+        const unsteady = 1 + gait.blend * 1.6;
+        const breathY = Math.sin(t * 1.85) * 0.0075 + n(0.5, 9.7) * 0.006;
+        const orgShakePitch = n(0.8, 1.7) * 0.011 + n(3.2, 5.2) * 0.0035 * unsteady;
+        const orgShakeYaw = n(0.7, 8.3) * 0.013 + n(2.9, 6.6) * 0.0035 * unsteady;
+        const orgShakeRoll = n(0.6, 4.4) * 0.012;
 
         this.hitShake = Math.max(0, this.hitShake - dt * 0.72);
         const shakeX = paused ? 0 : (Math.random() - 0.5) * this.hitShake;
@@ -4209,13 +4259,13 @@
 
         this.camera.position.set(
           this.playerPos.x + bobX * Math.cos(this.camYaw),
-          this.playerPos.y + bobY + breathY,
+          this.playerPos.y + bobY + breathY + this.kick.y.pos,
           this.playerPos.z - bobX * Math.sin(this.camYaw)
         );
         this.camera.rotation.set(
-          this.camPitch + orgShakePitch + shakeY,
+          this.camPitch + orgShakePitch + shakeY - this.kick.pitch.pos,
           this.camYaw + orgShakeYaw + shakeX,
-          this.camRoll + Math.sin(this.headBobPhase * 0.5) * (moveSpeed > 0.1 ? 0.014 : 0.002)
+          this.camRoll + orgShakeRoll + this.kick.roll.pos + Math.sin(gait.phase * 0.5) * 0.012 * walkAmp
         );
 
         // 3. Monster AI & Proximity Feedback
@@ -4229,7 +4279,7 @@
 
         // 4. Weapon, Hands & Clean Flashlight Update
         this.weapon.update(
-          dt, t, this.aimYaw, this.aimPitch, moveSpeed, isSprinting,
+          dt, t, this.aimYaw, this.aimPitch, gait, isSprinting,
           this.mouseDX, this.mouseDY, mInfo.proximity, this.audio
         );
         this.mouseDX = 0;
