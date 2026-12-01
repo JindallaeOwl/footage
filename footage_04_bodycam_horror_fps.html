@@ -1535,6 +1535,8 @@
     // =========================================================================
     // 4. OBJECT-POOLED INSTANCED DESTRUCTION & IMPACT SYSTEM
     // =========================================================================
+    const CASING_VM_TIME = 0.22; // seconds a fresh casing is drawn with the gun before joining the world pass
+
     class DestructionSystem {
       constructor(scene) {
         this.scene = scene;
@@ -1560,12 +1562,22 @@
         // 2) Ejected Brass Casings Pool (40)
         this.maxCasings = 40;
         this.casings = [];
-        const casingGeo = new THREE.CylinderGeometry(0.0048, 0.0048, 0.02, 6);
-        const casingMat = new THREE.MeshStandardMaterial({ color: 0x9e8444, metalness: 0.88, roughness: 0.28 });
+        // 9 mm brass. Mostly diffuse so it reads under the flash and the torch (a near-mirror metal has nothing
+        // to reflect in a dark room and renders black)
+        const casingGeo = new THREE.CylinderGeometry(0.0049, 0.0049, 0.019, 8);
+        const casingMat = new THREE.MeshStandardMaterial({ color: 0xc9a457, metalness: 0.5, roughness: 0.32 });
         this.casingMesh = new THREE.InstancedMesh(casingGeo, casingMat, this.maxCasings);
         this.casingMesh.castShadow = false;
         this.casingMesh.receiveShadow = false;
         this.casingMesh.frustumCulled = false;
+        // Fresh casings are drawn with the gun and hands (viewmodel lens), so they come out of the ejection port
+        // in front of the gun instead of hidden behind it; they move to the world pass once clear of the gun
+        this.vmCasingMesh = new THREE.InstancedMesh(casingGeo, casingMat, this.maxCasings);
+        this.vmCasingMesh.castShadow = false;
+        this.vmCasingMesh.receiveShadow = false;
+        this.vmCasingMesh.frustumCulled = false;
+        this.vmCasingMesh.layers.set(VIEW_LAYER);
+        this.vmFovScale = 1; // tan(viewmodel fov / 2) / tan(world fov / 2), set by the game
         for (let i = 0; i < this.maxCasings; i++) {
           this.casings.push({
             active: false,
@@ -1574,13 +1586,17 @@
             rot: new THREE.Euler(),
             rotVel: new THREE.Vector3(),
             bounces: 0,
-            life: 0
+            life: 0,
+            age: 0
           });
           _m1.makeTranslation(0, -100, 0);
           this.casingMesh.setMatrixAt(i, _m1);
+          this.vmCasingMesh.setMatrixAt(i, _m1);
         }
         this.casingMesh.instanceMatrix.needsUpdate = true;
+        this.vmCasingMesh.instanceMatrix.needsUpdate = true;
         scene.add(this.casingMesh);
+        scene.add(this.vmCasingMesh);
 
         // 3) Concrete / Ash / Wood / Metal Debris Chunks Pool (180)
         this.maxDebris = 180;
@@ -1722,6 +1738,8 @@
           });
           mesh.instanceMatrix.needsUpdate = true;
         }
+        for (let i = 0; i < this.maxCasings; i++) this.vmCasingMesh.setMatrixAt(i, _m1);
+        this.vmCasingMesh.instanceMatrix.needsUpdate = true;
         this.casingCursor = this.debrisCursor = this.shardCursor = 0;
         this.sparkCursor = this.puffCursor = 0;
       }
@@ -1742,18 +1760,28 @@
         this.decalMesh.instanceMatrix.needsUpdate = true;
       }
 
-      spawnCasing(pos, rightDir, upDir, fwdDir) {
+      // pos: the ejection port as posed in the viewmodel (whose lens is narrower than the world's); camera maps it
+      // to the world point that lands on the same pixel, where the casing is simulated
+      spawnCasing(pos, rightDir, upDir, fwdDir, camera) {
         const c = this.casings[this.casingCursor];
         this.casingCursor = (this.casingCursor + 1) % this.maxCasings;
         c.active = true;
         c.pos.copy(pos);
-        c.vel.copy(rightDir).multiplyScalar(1.35 + Math.random() * 0.5)
-          .addScaledVector(upDir, 0.85 + Math.random() * 0.35)
-          .addScaledVector(fwdDir, -0.35 + Math.random() * 0.25);
+        if (camera) {
+          camera.worldToLocal(c.pos);
+          c.pos.x /= this.vmFovScale;
+          c.pos.y /= this.vmFovScale;
+          camera.localToWorld(c.pos);
+        }
+        // Thrown up, right and a little back at a few metres a second, tumbling end over end
+        c.vel.copy(rightDir).multiplyScalar(2.1 + Math.random() * 0.7)
+          .addScaledVector(upDir, 1.5 + Math.random() * 0.6)
+          .addScaledVector(fwdDir, -0.25 - Math.random() * 0.35);
         c.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-        c.rotVel.set(16 + Math.random() * 14, 12 + Math.random() * 12, 18 + Math.random() * 14);
+        c.rotVel.set(22 + Math.random() * 14, 8 + Math.random() * 10, 26 + Math.random() * 16);
         c.bounces = 0;
         c.life = 9.0;
+        c.age = 0;
       }
 
       spawnDebris(pos, normal, count, colorHex, speed = 3.2) {
@@ -1838,12 +1866,14 @@
         const gravity = -9.8;
 
         // Casings
+        camera.updateMatrixWorld();
         let dirtyCasings = false;
         for (let i = 0; i < this.maxCasings; i++) {
           const c = this.casings[i];
           if (!c.active) continue;
           dirtyCasings = true;
           c.life -= dt;
+          c.age += dt;
           if (c.life <= 0) {
             c.active = false;
             _m1.makeTranslation(0, -100, 0);
@@ -1874,11 +1904,35 @@
             }
           }
           _q1.setFromEuler(c.rot);
-          _s1.set(1, 1, 1);
-          _m1.compose(c.pos, _q1, _s1);
-          this.casingMesh.setMatrixAt(i, _m1);
+          if (c.age < CASING_VM_TIME) {
+            // Same pixel through the viewmodel lens: pull toward the view axis, and scale so the size on screen
+            // eases from its true size beside the gun to its world size by the hand-over
+            const k = this.vmFovScale, w = c.age / CASING_VM_TIME;
+            _v1.copy(c.pos);
+            camera.worldToLocal(_v1);
+            _v1.x *= k;
+            _v1.y *= k;
+            camera.localToWorld(_v1);
+            const sc = 1 + (k - 1) * w;
+            _s1.set(sc, sc, sc);
+            _m1.compose(_v1, _q1, _s1);
+            this.vmCasingMesh.setMatrixAt(i, _m1);
+            _m1.makeTranslation(0, -100, 0);
+            this.casingMesh.setMatrixAt(i, _m1);
+          } else {
+            if (c.age - dt < CASING_VM_TIME) {
+              _m1.makeTranslation(0, -100, 0);
+              this.vmCasingMesh.setMatrixAt(i, _m1);
+            }
+            _s1.set(1, 1, 1);
+            _m1.compose(c.pos, _q1, _s1);
+            this.casingMesh.setMatrixAt(i, _m1);
+          }
         }
-        if (dirtyCasings) this.casingMesh.instanceMatrix.needsUpdate = true;
+        if (dirtyCasings) {
+          this.casingMesh.instanceMatrix.needsUpdate = true;
+          this.vmCasingMesh.instanceMatrix.needsUpdate = true;
+        }
 
         // Debris
         let dirtyDebris = false;
@@ -2948,6 +3002,8 @@
     const AXES = ['x', 'y', 'z'];
 
     const FLASH_TIME = 0.034; // muzzle flash: two frames of warm light, no visible flame (as in the reference)
+    // Slide on a shot: fully back at once, held open ~3 frames (the chamber shows), then slammed home in ~1.5
+    const SLIDE_TRAVEL = 0.044, SLIDE_HOLD = 0.05, SLIDE_CLOSE = 0.025;
 
     // Per-shot recoil, tracked frame by frame (60 fps) in the bodycam reference; t = seconds after the shot,
     // values are fractions of each shot's amplitude. One unbroken motion, no holds:
@@ -3618,6 +3674,13 @@
         this.spillLight = new THREE.PointLight(0xe8e6de, this.spillIntensity, 1.2, 2.0);
         this.spillLight.position.set(0.14, -0.03, -0.45); // front-side: avoids a mirror glare on the flat slide top
         this.gunGroup.add(this.spillLight);
+        // During the flash the same light stands in for the room flaring orange: it moves up and behind the hands
+        // so the sides the camera sees light up evenly (as in the reference), with no white hot spot
+        this.spillColor = new THREE.Color(0xe8e6de);
+        this.flashFillColor = new THREE.Color(0xff9a4e);
+        this.spillPos = this.spillLight.position.clone();
+        this.flashFillPos = new THREE.Vector3(0.1, 0.24, 0.16);
+        this.flashFill = 0.4;
 
 
         // Shadow Caster #1: CLEAN Optical Tactical Flashlight (SpotLight + Fresnel Volumetric Cone)
@@ -3706,6 +3769,7 @@
         this.reloadSpring = Array.from({ length: 6 }, () => S(240, 21));
         this.sprintW = 0;
         this.slideOffset = 0;
+        this.slideT = 1;
         this.swayX = 0;
         this.swayY = 0;
 
@@ -3794,6 +3858,7 @@
         this.aimW = this.reloadW = 0;
         this.sprintW = 0;
         this.slideOffset = 0;
+        this.slideT = 1;
         this.swayX = this.swayY = 0;
         this.setFlashlight(true);
         this.lightInitialized = false;
@@ -4164,7 +4229,8 @@
         const side = Math.random() < 0.75 ? 1 : -1;
         s.x = side * rnd(0.005, 0.009);
         s.yw = -side * rnd(0.01, 0.025);
-        this.slideOffset = 0.044;
+        this.slideOffset = SLIDE_TRAVEL;
+        this.slideT = 0;
 
         // Two frames of warm light on the room and the gun; no visible flame
         this.flashTimer = FLASH_TIME;
@@ -4185,7 +4251,7 @@
         this.ejectAnchor.getWorldPosition(_v3);
         _v4.set(1, 0, 0).applyQuaternion(_q1);
         _v5.set(0, 1, 0).applyQuaternion(_q1);
-        destruction.spawnCasing(_v3, _v4, _v5, _v2);
+        destruction.spawnCasing(_v3, _v4, _v5, _v2, this.camera);
 
         // True Muzzle Raycast (against hospital + breakables + monster hitboxes)
         // The barrel can poke into a wall or body at point-blank range, so test eye -> muzzle first
@@ -4271,6 +4337,17 @@
             this.muzzleLight.intensity = 0;
           }
         }
+        // Warm flash fill on the gun and gloves, then back to the torch spill
+        const sp = this.spillLight;
+        if (this.flashTimer > 0) {
+          sp.color.copy(this.flashFillColor);
+          sp.position.copy(this.flashFillPos);
+          sp.intensity = this.flashFill;
+        } else {
+          sp.color.copy(this.spillColor);
+          sp.position.copy(this.spillPos);
+          sp.intensity = this.flashlightOn ? this.spillIntensity : 0;
+        }
 
         // Recoil: sum the authored curves of every shot still in flight (rapid fire overlaps them)
         this.now += dt;
@@ -4306,7 +4383,13 @@
         if (sa != null && sb != null) this.slideOffset = sa + (sb - sa) * seg.e;
         else {
           const targetSlide = (this.ammo === 0 && !this.reloading) ? 0.036 : 0;
-          this.slideOffset = THREE.MathUtils.lerp(this.slideOffset, targetSlide, Math.min(1, dt * 34));
+          this.slideT += dt;
+          if (this.slideT < SLIDE_HOLD) this.slideOffset = SLIDE_TRAVEL;
+          else if (this.slideT < SLIDE_HOLD + SLIDE_CLOSE) {
+            // The recoil spring drives it home accelerating, and it stops dead in battery
+            const s = (this.slideT - SLIDE_HOLD) / SLIDE_CLOSE;
+            this.slideOffset = SLIDE_TRAVEL + (targetSlide - SLIDE_TRAVEL) * s * s;
+          } else this.slideOffset = THREE.MathUtils.lerp(this.slideOffset, targetSlide, Math.min(1, dt * 34));
         }
         this.slide.position.z = this.slideOffset;
         this.updateDroppedMags(dt, audio);
@@ -4883,6 +4966,8 @@
         this.audio = new AudioEngine();
         this.world = new HospitalWorld(this.scene);
         this.destruction = new DestructionSystem(this.scene);
+        const halfTan = (deg) => Math.tan(THREE.MathUtils.degToRad(deg) / 2);
+        this.destruction.vmFovScale = halfTan(this.vmPass.vmCamera.fov) / halfTan(this.camera.fov);
         this.weapon = new WeaponSystem(this.scene, this.camera);
         this.vmPass.vmLightScale.push([this.weapon.muzzleLight, this.weapon.vmFlashScale, 0]);
         this.monster = new HorrorEntity(this.scene, this.world);
