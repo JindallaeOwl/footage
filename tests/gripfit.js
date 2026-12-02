@@ -42,7 +42,9 @@ const gunSD = (x, y, u) => Math.min(Math.max(frame(x, y, u), -guardHole(x, y, u)
 
 // ---- Hand sampling ----
 const lens = { index: 0.019, middle: 0.020, ring: 0.019, pinky: 0.017, thumb: 0.023 };
-const radii = { index: [8.4, 7.6, 6.8], middle: [8.7, 7.9, 7.0], ring: [8.2, 7.4, 6.6], pinky: [7.4, 6.8, 6.1], thumb: [13.7, 9.1, 8.0] };
+const radii0 = { index: [8.4, 7.6, 6.8], middle: [8.7, 7.9, 7.0], ring: [8.2, 7.4, 6.6], pinky: [7.4, 6.8, 6.1], thumb: [13.7, 9.1, 8.0] };
+// the hands may be scaled up (viewmodel): finger radii scale with them
+const radii = Object.fromEntries(Object.entries(radii0).map(([k, a]) => [k, a.map((x) => x * w.handRootR.scale.x)]));
 const names = ['index', 'middle', 'ring', 'pinky', 'thumb'];
 const v = new T.Vector3();
 const loc = (obj, x, y, z) => { v.set(x, y, z).applyMatrix4(obj.matrixWorld).applyMatrix4(inv); return [v.x * 1000, v.y * 1000, -v.z * 1000]; };
@@ -93,19 +95,29 @@ const targets = {
   },
 };
 
+// optional thumb joint targets per side: [null|[x,y,u] x4]
+if (g.__thumbT) for (const k of ['R', 'L']) if (g.__thumbT[k]) {
+  targets[k].pts = targets[k].pts.filter((t) => t[0] !== 'thumb').concat(J('thumb', g.__thumbT[k].map((q) => (q ? P(...q) : null))));
+}
+
+// optional joint targets for any finger: { R|L: { finger: [null|[x,y,u] x4] } }
+if (g.__fingerT) for (const k of ['R', 'L']) for (const [fn, arr] of Object.entries(g.__fingerT[k] || {})) {
+  targets[k].pts = targets[k].pts.filter((t) => t[0] !== fn).concat(J(fn, arr.map((q) => (q ? P(...q) : null))));
+}
+
 // Arms: shoulders beside and a little above the chest camera, elbows down and out (camera space, metres).
 // The wrist stays straight: the hand points along the forearm, so the forearms come in from the lower corners.
 const ARMS = {
-  R: { shoulder: [0.22, -0.30, 0.25], pole: [0.7, -0.7, 0.0] },
-  L: { shoulder: [-0.22, -0.30, 0.25], pole: [-0.7, -0.7, 0.0] },
+  R: { shoulder: [0.15, -0.3, 0.15], pole: [0.6, -0.8, 0.0] },
+  L: { shoulder: [-0.15, -0.3, 0.15], pole: [-0.6, -0.8, 0.0] },
 };
 if (g.__arms) Object.assign(ARMS, g.__arms);
 const UPPER = 0.29, FORE = 0.27;
 // Evaluate in the aimed pose
 {
   const cam = g.camera;
-  // matches the aimed offsets in WeaponSystem.update (AIM_RAISE 0.110, AIM_PULL 0.008, pitch +0.01)
-  w.pivot.position.set(w.basePos.x, w.basePos.y - 0.012 + 0.110, w.basePos.z + 0.005 + 0.008);
+  // matches the aimed offsets in WeaponSystem.update (AIM_RAISE 0.110, AIM_PULL -0.084, pitch +0.01)
+  w.pivot.position.set(w.basePos.x, w.basePos.y - 0.012 + 0.110, w.basePos.z + 0.005 - 0.084);
   w.pivot.rotation.set(0.01, 0, 0);
   cam.updateMatrixWorld(true);
   gun.updateWorldMatrix(true, true);
@@ -149,7 +161,7 @@ function fit(side) {
   const other = side === 'L' ? capsulesOf(w.handR) : [];
   if (side === 'L') {
     const rb = w.handR.mesh.skeleton.bones[0];
-    for (const x of [-0.022, 0, 0.022]) for (const z of [-0.07, -0.045, -0.02]) { const c = loc(rb, x, 0, z); other.push([c, c, 10.5]); }
+    for (const x of [-0.022, 0, 0.022]) for (const z of [-0.07, -0.045, -0.02]) { const c = loc(rb, x, 0, z); other.push([c, c, 10.5 * w.handRootR.scale.x]); }
   }
   const A = ARMS[side];
   const wv = new T.Vector3(), hv = new T.Vector3();
@@ -162,7 +174,7 @@ function fit(side) {
   };
   const LIM = {
     finger: [[-1.6, 0.0], [-1.9, 0.0], [-1.4, 0.0], [-0.2, 0.2]],
-    thumb: [[-0.9, 0.5], [-0.6, 0.45], [-0.8, 0.35], [-0.6, 0.3], [-0.6, 1.1]],
+    thumb: g.__thumbLim || [[-1.4, 0.9], [-0.6, 0.45], [-0.8, 0.35], [-1.0, 1.0], [-0.6, 1.1]],
   };
   const clampP = () => {
     for (const [n, o, k] of layout) {
@@ -178,6 +190,44 @@ function fit(side) {
     w.applyGrip();
     root.updateMatrixWorld(true);
   };
+  // __meshPen: the other hand's real skinned surface as an obstacle (points + normals hashed on a 6 mm grid);
+  // samples of this hand's skin must stay outside it
+  let meshPen = null;
+  if (g.__meshPen) {
+    const oh = side === 'R' ? w.handL : w.handR, om = oh.mesh;
+    om.updateMatrixWorld(true); om.skeleton.update(); hand.mesh.updateMatrixWorld(true);
+    const pa = om.geometry.attributes.position, na = om.geometry.attributes.normal;
+    const a = new T.Vector3(), b = new T.Vector3(), cell = 6, grid = new Map();
+    const key = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    for (let i = 0; i < pa.count; i += 2) {
+      a.fromBufferAttribute(pa, i); b.fromBufferAttribute(na, i).multiplyScalar(0.001).add(a);
+      om.applyBoneTransform(i, a); om.applyBoneTransform(i, b);
+      a.applyMatrix4(om.matrixWorld).applyMatrix4(inv); b.applyMatrix4(om.matrixWorld).applyMatrix4(inv);
+      const P = [a.x * 1000, a.y * 1000, -a.z * 1000], N = [(b.x - a.x) * 1000, (b.y - a.y) * 1000, -(b.z - a.z) * 1000];
+      const k = key(...P); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([P, N]);
+    }
+    const hp = hand.mesh.geometry.attributes.position, idx = [];
+    for (let i = 0; i < hp.count; i += 23) idx.push(i);
+    const v3 = new T.Vector3();
+    meshPen = () => {
+      hand.mesh.updateMatrixWorld(true); hand.mesh.skeleton.update();
+      let pen = 0;
+      for (const i of idx) {
+        v3.fromBufferAttribute(hp, i); hand.mesh.applyBoneTransform(i, v3); v3.applyMatrix4(hand.mesh.matrixWorld).applyMatrix4(inv);
+        const q = [v3.x * 1000, v3.y * 1000, -v3.z * 1000];
+        const cx = Math.floor(q[0] / cell), cy = Math.floor(q[1] / cell), cz = Math.floor(q[2] / cell);
+        let best = Infinity, bn = null, bp = null;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+          const L = grid.get(`${cx + dx},${cy + dy},${cz + dz}`); if (!L) continue;
+          for (const [P, N] of L) { const d2 = (q[0] - P[0]) ** 2 + (q[1] - P[1]) ** 2 + (q[2] - P[2]) ** 2; if (d2 < best) { best = d2; bp = P; bn = N; } }
+        }
+        if (!bp) continue;
+        const d = (q[0] - bp[0]) * bn[0] + (q[1] - bp[1]) * bn[1] + (q[2] - bp[2]) * bn[2];
+        if (d < 0.5) pen += (d - 0.5) ** 2;
+      }
+      return pen;
+    };
+  }
   const surf = (q) => { let d = gunSD(q[0], q[1], q[2]); for (const [a, b, r] of other) d = Math.min(d, segDist(q, a, b) - r); return d; };
   const terms = () => {
     let tgt = 0, pen = 0, gap = 0, self = 0;
@@ -186,7 +236,7 @@ function fit(side) {
       const pts = joints(hand, n), tg = targets[side];
       if (tg.base[n] !== undefined) tgt += (gripAF(pts[0])[0] - tg.base[n]) ** 2;
       if (tg.tipX[n] !== undefined) { const e = side === 'R' ? pts[3][0] - tg.tipX[n] : tg.tipX[n] - pts[3][0]; if (e > 0) tgt += e * e; }
-      for (const [fn, j, q] of tg.pts) if (fn === n) tgt += (pts[j][0] - q[0]) ** 2 + (pts[j][1] - q[1]) ** 2 + (pts[j][2] - q[2]) ** 2;
+      for (const [fn, j, q] of tg.pts) if (fn === n && (!g.__noPts || (g.__keepPts && g.__keepPts.includes(fn)))) tgt += (pts[j][0] - q[0]) ** 2 + (pts[j][1] - q[1]) ** 2 + (pts[j][2] - q[2]) ** 2;
       segs[n] = pts;
       for (let k = 0; k < 3; k++) {
         let best = Infinity;
@@ -213,13 +263,14 @@ function fit(side) {
         if (d < 0) self += d * d;
       }
     }
+    if (meshPen) pen += 0.5 * meshPen();
     // palm landmarks: [root-local point (m), gun-space target (mm)]
     for (const [lp, q] of (g.__palm && g.__palm[side]) || []) {
       const h = loc(hand.mesh.skeleton.bones[0], lp[0], lp[1], lp[2]);
       tgt += 2 * ((h[0] - q[0]) ** 2 + (h[1] - q[1]) ** 2 + (h[2] - q[2]) ** 2);
     }
     const wa = wristAngle();
-    return { tgt, pen, gap, self, wrist: wa };
+    return { tgt, pen, gap, self, wrist: wa, mesh: meshPen ? meshPen() : 0 };
   };
   const err = () => {
     apply();
@@ -258,6 +309,8 @@ function fit(side) {
     let improved = false;
     for (let i = 0; i < p.length; i++) {
       if (g.__lockRot && i >= 3 && i < 6) continue;
+      if (g.__lockWrist && i < 3) continue;
+      if (g.__only && i >= 6 && !g.__only.includes(layout.find((l) => i >= l[1] && i < l[1] + l[2])[0])) continue;
       for (const d of [1, -1]) {
         const old = p[i];
         p[i] = old + d * steps[i];
@@ -283,6 +336,11 @@ function fit(side) {
     rep.push(`${n} ${gs.join('/')}`);
   }
   out.contact = rep.join('  ');
+  // per-target misses (mm): finger joints and palm landmarks
+  const miss = [];
+  for (const [fn, j, q] of targets[side].pts) { if (g.__noPts && !(g.__keepPts && g.__keepPts.includes(fn))) continue; const pt = joints(hand, fn)[j]; miss.push(`${fn}${j} ${Math.hypot(pt[0] - q[0], pt[1] - q[1], pt[2] - q[2]).toFixed(0)}`); }
+  for (const [lp, q] of (g.__palm && g.__palm[side]) || []) { const h = loc(hand.mesh.skeleton.bones[0], lp[0], lp[1], lp[2]); miss.push(`palm[${h.map((x) => x.toFixed(0))}] ${Math.hypot(h[0] - q[0], h[1] - q[1], h[2] - q[2]).toFixed(0)}`); }
+  out.miss = miss.join(' ');
   return out;
 }
-return { R: fit('R'), L: fit('L') };
+return g.__sides ? Object.fromEntries(g.__sides.map((k) => [k, fit(k)])) : { R: fit('R'), L: fit('L') };

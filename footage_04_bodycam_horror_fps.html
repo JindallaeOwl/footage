@@ -235,6 +235,7 @@
     const _v7 = new THREE.Vector3();
     const _v8 = new THREE.Vector3();
     const _up = new THREE.Vector3(0, 1, 0);
+    const _vmZ = new THREE.Vector3(0, 0, 1);
     const _fwd = new THREE.Vector3(0, 0, -1);
     const _q1 = new THREE.Quaternion();
     const _q2 = new THREE.Quaternion();
@@ -251,7 +252,12 @@
     const SHOT_SHAKE = 0.055;
     // Aimed pose offsets from the low ready (m): up to put the sights at eye level, toward the lens to read larger
     const AIM_RAISE = 0.110;
-    const AIM_PULL = 0.008;
+    // Aiming pushes the gun out to ~40 cm from the eye while the viewmodel lens narrows from VM_FOV_READY to VM_FOV_AIM,
+    // so the gun keeps its size on screen and the forearms rise from the lower corners (reference). The low ready, sprint
+    // and reload stay at the close, wide framing they were measured with.
+    const AIM_PULL = -0.084;
+    const VM_FOV_READY = 72;
+    const VM_FOV_AIM = 57.2;
 
     // Observation window opening cut through a wall cell
     const WINDOW_SILL = 0.98;
@@ -3676,49 +3682,58 @@
     }
 
     // Uniform sleeve: tapered tube along +Y from 0 to len, with soft fabric folds
-    function createSleeveGeometry(len, r0, r1, seed) {
+    // Sleeve tube along +Y (r0 at y 0, r1 at y len). hem: the open end rolls over into a thick edge.
+    // patch: [centre y, height, arc width] of a hook-and-loop patch on the outer (+X) side
+    function createSleeveGeometry(len, r0, r1, seed, hem = false, patch = null) {
       const pts = [];
       const N = 18;
       for (let i = 0; i <= N; i++) {
         const t = i / N;
-        const fold = Math.sin(t * 23 + seed) * 0.0013 + (valueNoise2D(t * 9, seed) - 0.5) * 0.0024;
+        const fold = Math.sin(t * 23 + seed) * 0.0013 + (valueNoise2D(t * 9, seed) - 0.5) * 0.0024 * (hem ? 1 - t * t : 1);
         pts.push(new THREE.Vector2(r0 + (r1 - r0) * t + fold, t * len));
       }
-      return new THREE.LatheGeometry(pts, 14);
+      if (hem) {
+        pts[N].x += 0.0012;
+        pts.push(new THREE.Vector2(r1 + 0.0004, len + 0.0022), new THREE.Vector2(r1 - 0.0022, len + 0.0026), new THREE.Vector2(r1 - 0.0034, len - 0.004));
+      }
+      const geos = [new THREE.LatheGeometry(pts, 20)];
+      if (patch) {
+        // a thin rounded slab wrapped onto the tube
+        const [yc, ph, pw] = patch;
+        const box = new RoundedBoxGeometry(0.003, ph, pw, 2, 0.0012);
+        const pa = box.attributes.position, uv = box.attributes.uv;
+        for (let i = 0; i < pa.count; i++) {
+          const x = pa.getX(i), y = pa.getY(i) + yc, z = pa.getZ(i);
+          const R = r0 + (r1 - r0) * (y / len) + 0.0042 + x, a = z / R;
+          pa.setXYZ(i, R * Math.cos(a), y, R * Math.sin(a));
+          uv.setXY(i, 0.25 + a / (Math.PI * 2), y / len); // same mapping as the lathe, so the weave runs on
+        }
+        box.deleteAttribute('normal'); box.computeVertexNormals();
+        geos.push(box);
+      }
+      return geos.length > 1 ? mergeGeometries(geos.map((g) => g.index ? g.toNonIndexed() : g), false) : geos[0];
     }
 
-    // Tapered finger segment with rounded ends (knuckle at the base, slimmer toward the next joint),
-    // slightly flattened like a real finger; built along -Z from the joint
-    function fingerSegment(r0, r1, len) {
-      const pts = [];
-      const capN = 4, N = 8;
-      for (let i = 0; i <= capN; i++) {
-        const a = -Math.PI / 2 + (i / capN) * (Math.PI / 2);
-        pts.push(new THREE.Vector2(Math.cos(a) * r0, Math.sin(a) * r0));
-      }
-      for (let i = 1; i <= N; i++) {
-        const t = i / N;
-        pts.push(new THREE.Vector2(r0 + (r1 - r0) * t - Math.sin(t * Math.PI) * r0 * 0.07, t * len));
-      }
-      for (let i = 1; i <= capN; i++) {
-        const a = (i / capN) * (Math.PI / 2);
-        pts.push(new THREE.Vector2(Math.max(1e-5, Math.cos(a) * r1), len + Math.sin(a) * r1));
-      }
-      pts[0].x = 1e-5;
-      const g = new THREE.LatheGeometry(pts, 12);
-      g.rotateX(-Math.PI / 2);
-      g.scale(1, 0.84, 1);
-      return g;
-    }
+    // Articulated tactical glove as ONE continuous skinned surface (no rigid parts, no seams).
+    // The hand is a signed distance field — palm, thenar and heel masses, tapered round-cone phalanges, knuckle
+    // armour, cuff — polygonised once with surface nets. Every vertex is weighted to the bones it lies near, so
+    // joints fold as one skin and the palm can cup round a grip.
+    // Canonical right hand: wrist at the origin, fingers toward -Z, back of the hand +Y, thumb toward -X.
+    // Bones: root, cup (folds the ring/little-finger side of the palm about the hand's long axis), wrist (carries
+    // the cuff; the arm aims it along the forearm so the wrist bends instead of the cuff jutting out), three per
+    // finger, three for the thumb. Finger joints and lengths are the hand-measured values the grips were made for.
+    const GLOVE_FINGERS = {
+      index: { at: [-0.028, 0.001, -0.088], len: [0.042, 0.025, 0.019], r: [0.0088, 0.0080, 0.0073, 0.0064], splay: 0.06 },
+      middle: { at: [-0.009, 0.0015, -0.093], len: [0.046, 0.028, 0.020], r: [0.0091, 0.0083, 0.0075, 0.0066], splay: 0.0 },
+      ring: { at: [0.010, 0.001, -0.090], len: [0.043, 0.027, 0.019], r: [0.0086, 0.0078, 0.0071, 0.0062], splay: -0.05 },
+      pinky: { at: [0.027, -0.001, -0.080], len: [0.033, 0.020, 0.017], r: [0.0077, 0.0071, 0.0065, 0.0057], splay: -0.12 }
+    };
+    const GLOVE_CUP_AT = [0.002, 0, -0.05];
 
-    // Articulated tactical glove as ONE skinned mesh (rigid parts, one bone each)
-    // Thin, fitted glove: the hand's shape shows through. Canonical right hand: wrist at the origin,
-    // fingers toward -Z, back of the hand +Y, thumb toward -X
-    function buildGloveHand(material) {
-      const GLOVE = 0x1f201e, PAD = 0x292a27, PALM = 0x161716, CUFF = 0x1b1c1a, STRAP = 0x2a2b28;
+    function makeGloveBones() {
       const root = new THREE.Bone();
+      root.userData.base = root.rotation.clone();
       const bones = [root];
-      const parts = [];
       const bone = (parent, x, y, z, rx = 0, ry = 0, rz = 0) => {
         const b = new THREE.Bone();
         b.position.set(x, y, z);
@@ -3728,90 +3743,382 @@
         bones.push(b);
         return b;
       };
-      root.userData.base = root.rotation.clone();
-      const add = (geo, b, hex) => parts.push([geo, b, hex]);
-
-      // Palm, narrowing toward the wrist, back arched
-      const palm = new RoundedBoxGeometry(0.078, 0.021, 0.094, 3, 0.0095);
-      const pp = palm.attributes.position, pn = palm.attributes.normal;
-      for (let i = 0; i < pp.count; i++) {
-        const t = (pp.getZ(i) + 0.047) / 0.094; // 0 at the knuckles, 1 at the wrist
-        const x = pp.getX(i) * (1 - 0.22 * t);
-        let y = pp.getY(i) * (1 - 0.1 * t);
-        if (y > 0) y += 0.0038 * (1 - Math.min(1, (x / 0.039) ** 2));
-        const z = pp.getZ(i);
-        pp.setXYZ(i, x, y, z);
-        // Blend toward an ellipsoid normal so the block shades like a soft, rounded hand
-        _vmN.set(x / 0.039 ** 2, y / 0.013 ** 2, z / 0.05 ** 2).normalize();
-        _vmN.lerp(_vmO.set(pn.getX(i), pn.getY(i), pn.getZ(i)), 0.4).normalize();
-        pn.setXYZ(i, _vmN.x, _vmN.y, _vmN.z);
-      }
-      add(place(palm, 0.001, 0, -0.046), root, GLOVE);
-      add(place(new THREE.SphereGeometry(0.0165, 12, 8).scale(0.85, 0.68, 1.35), -0.024, -0.005, -0.034), root, GLOVE); // thenar
-      add(place(new THREE.SphereGeometry(0.0135, 12, 8).scale(0.8, 0.62, 1.4), 0.026, -0.006, -0.031), root, GLOVE); // heel
-      add(place(new RoundedBoxGeometry(0.060, 0.002, 0.054, 1, 0.0009), 0.002, -0.0108, -0.052), root, PALM); // palm patch
-      // Low knuckle armour: a moulded strip with one bump per knuckle
-      add(place(new THREE.SphereGeometry(0.03, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.2, 0.12, 0.32), 0.0, 0.0108, -0.081), root, PAD);
-      for (const [x, z] of [[-0.027, -0.086], [-0.009, -0.090], [0.010, -0.087], [0.027, -0.078]]) {
-        add(place(new THREE.SphereGeometry(0.0074, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.42, 1), x, 0.0128, z), root, PAD);
-      }
-      add(place(new THREE.SphereGeometry(0.022, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.15, 0.12, 1.0), 0.002, 0.0122, -0.044), root, GLOVE); // padded back
-      // Fitted cuff with a strap and tab
-      add(place(new THREE.CylinderGeometry(0.0272, 0.0258, 0.042, 18).scale(1.14, 1, 0.78), 0, 0, 0.020, Math.PI / 2, 0, 0), root, CUFF);
-      add(place(new THREE.CylinderGeometry(0.0285, 0.0285, 0.011, 18).scale(1.14, 1, 0.78), 0, 0, 0.011, Math.PI / 2, 0, 0), root, STRAP);
-      add(place(new RoundedBoxGeometry(0.016, 0.004, 0.013, 1, 0.0015), -0.012, 0.0215, 0.011), root, STRAP);
-
+      const cup = bone(root, ...GLOVE_CUP_AT);
+      const wrist = bone(root, 0, 0, 0);
       const fingers = {};
-      // r: radius at each joint and at the tip (gloved)
-      const defs = {
-        index: { at: [-0.028, 0.001, -0.088], len: [0.042, 0.025, 0.019], r: [0.0088, 0.0080, 0.0073, 0.0064], splay: 0.06 },
-        middle: { at: [-0.009, 0.0015, -0.093], len: [0.046, 0.028, 0.020], r: [0.0091, 0.0083, 0.0075, 0.0066], splay: 0.0 },
-        ring: { at: [0.010, 0.001, -0.090], len: [0.043, 0.027, 0.019], r: [0.0086, 0.0078, 0.0071, 0.0062], splay: -0.05 },
-        pinky: { at: [0.027, -0.001, -0.080], len: [0.033, 0.020, 0.017], r: [0.0077, 0.0071, 0.0065, 0.0057], splay: -0.12 }
-      };
-      for (const [name, d] of Object.entries(defs)) {
-        const j0 = bone(root, d.at[0], d.at[1], d.at[2], 0, d.splay, 0);
+      for (const [name, d] of Object.entries(GLOVE_FINGERS)) {
+        const onCup = name === 'ring' || name === 'pinky';
+        const p = onCup ? [d.at[0] - GLOVE_CUP_AT[0], d.at[1] - GLOVE_CUP_AT[1], d.at[2] - GLOVE_CUP_AT[2]] : d.at;
+        const j0 = bone(onCup ? cup : root, p[0], p[1], p[2], 0, d.splay, 0);
         const j1 = bone(j0, 0, 0, -d.len[0]);
         const j2 = bone(j1, 0, 0, -d.len[1]);
-        [j0, j1, j2].forEach((j, k) => add(fingerSegment(d.r[k], d.r[k + 1], d.len[k]), j, GLOVE));
         fingers[name] = [j0, j1, j2];
       }
       const t0 = bone(root, -0.024, -0.006, -0.020, -0.30, 0.62, -0.55); // thumb base: forward, outward, toward the palm
       const t1 = bone(t0, 0, 0, -0.040);
       const t2 = bone(t1, 0, 0, -0.031);
-      add(fingerSegment(0.0165, 0.0110, 0.040).scale(1.15, 1, 1), t0, GLOVE); // metacarpal sits in the thenar mass, not a thin rod
-      add(fingerSegment(0.0096, 0.0087, 0.031), t1, GLOVE);
-      add(fingerSegment(0.0087, 0.0074, 0.023), t2, GLOVE);
       fingers.thumb = [t0, t1, t2];
+      return { root, bones, fingers, cup, wrist };
+    }
 
+    // Shared surface (built once): positions, normals, colours, uvs and skin weights in the rest pose
+    let gloveTemplate = null;
+    function createGloveTemplate() {
+      const GLOVE = new THREE.Color(0x1f201e), PAD = new THREE.Color(0x292a27), PALM = new THREE.Color(0x161716);
+      const CUFF = new THREE.Color(0x1c1d1b), KNIT = new THREE.Color(0x242522);
+      const { root, bones, fingers } = makeGloveBones();
       root.updateMatrixWorld(true);
-      const geos = parts.map(([geo, b, hex]) => {
-        const g = tint(geo, hex).applyMatrix4(b.matrixWorld);
-        const n = g.attributes.position.count, idx = bones.indexOf(b);
-        const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-        for (let i = 0; i < n; i++) {
-          si[i * 4] = idx;
-          sw[i * 4] = 1;
+      const V = (x, y, z) => new THREE.Vector3(x, y, z);
+      const at = (b, z = 0) => b.localToWorld(V(0, 0, z));
+      const yAxisOf = (b) => V(0, 1, 0).transformDirection(b.matrixWorld);
+
+      // ---- primitives: d(x, y, z) in metres, a culling box, the bone that carries them, a colour ----
+      const prims = [];
+      const add = (group, boneObj, color, d, box) => prims.push({ group, bone: bones.indexOf(boneObj), color, d, box });
+      const boxAround = (pts, r) => {
+        const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+        for (const p of pts) {
+          b[0] = Math.min(b[0], p.x - r); b[1] = Math.min(b[1], p.y - r); b[2] = Math.min(b[2], p.z - r);
+          b[3] = Math.max(b[3], p.x + r); b[4] = Math.max(b[4], p.y + r); b[5] = Math.max(b[5], p.z + r);
         }
-        g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-        g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-        return g;
+        return b;
+      };
+      // Tapered segment a -> b, its cross-section flattened along the bone's back axis (fingers are not round)
+      const roundCone = (a, b, ra, rb, yAx, flat) => {
+        const ax = a.x, ay = a.y, az = a.z, ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z;
+        const L2 = ex * ex + ey * ey + ez * ez, ux = yAx.x, uy = yAx.y, uz = yAx.z, sq = 1 / flat - 1;
+        return (x, y, z) => {
+          const px = x - ax, py = y - ay, pz = z - az;
+          const t = Math.max(0, Math.min(1, (px * ex + py * ey + pz * ez) / L2));
+          let qx = px - ex * t, qy = py - ey * t, qz = pz - ez * t;
+          const s = (qx * ux + qy * uy + qz * uz) * sq;
+          qx += ux * s; qy += uy * s; qz += uz * s;
+          return Math.sqrt(qx * qx + qy * qy + qz * qz) - (ra + (rb - ra) * t);
+        };
+      };
+      const ellipsoid = (c, rx, ry, rz) => (x, y, z) => {
+        const px = (x - c.x) / rx, py = (y - c.y) / ry, pz = (z - c.z) / rz;
+        const k0 = Math.sqrt(px * px + py * py + pz * pz);
+        const k1 = Math.sqrt((px / rx) ** 2 + (py / ry) ** 2 + (pz / rz) ** 2);
+        return k1 > 1e-9 ? (k0 * (k0 - 1)) / k1 : -Math.min(rx, ry, rz);
+      };
+      const roundBox = (cx, cy, cz, hx, hy, hz, r) => (x, y, z) => {
+        const qx = Math.abs(x - cx) - hx + r, qy = Math.abs(y - cy) - hy + r, qz = Math.abs(z - cz) - hz + r;
+        return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
+      };
+      // Palm half: narrows toward the wrist, rounded block; x0..x1 picks the part of it this primitive covers
+      const palm = (x0, x1) => (x, y, z) => {
+        const t = Math.max(0, Math.min(1, (z + 0.093) / 0.093)); // 0 at the knuckles, 1 at the wrist
+        const s = 1 - 0.22 * t;
+        const lx = (x - 0.001) / s;
+        const cx = (x0 + x1) / 2, hx = (x1 - x0) / 2;
+        const r = 0.0098;
+        const qx = Math.abs(lx - cx) - hx + r, qy = Math.abs(y * (1 + 0.1 * t)) - 0.0118 + r, qz = Math.abs(z + 0.0465) - 0.0465 + r;
+        return (Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r) * s;
+      };
+      // Cuff: elliptical tube along +Z from the wrist (radii taper from z0 to z1), softly rounded ends
+      const cuff = (z0, z1, rx0, ry0, r, rx1 = rx0, ry1 = ry0) => (x, y, z) => {
+        const t = Math.max(0, Math.min(1, (z - z0) / (z1 - z0)));
+        const rx = rx0 + (rx1 - rx0) * t, ry = ry0 + (ry1 - ry0) * t;
+        const k = Math.sqrt((x / rx) ** 2 + (y / ry) ** 2);
+        const de = (k - 1) * Math.min(rx, ry) + r, dz = Math.max(z0 - z, z - z1) + r;
+        return Math.hypot(Math.max(de, 0), Math.max(dz, 0)) + Math.min(Math.max(de, dz), 0) - r;
+      };
+
+      const cup = bones[1], WRIST = 2;
+      // Palm: thumb-side half on the root, little-finger side on the cup bone (they overlap, so the skin blends)
+      add('palm', root, GLOVE, palm(-0.040, 0.010), [-0.05, -0.02, -0.1, 0.03, 0.025, 0.004]);
+      add('palm', cup, GLOVE, palm(-0.004, 0.040), [-0.02, -0.02, -0.1, 0.05, 0.025, 0.004]);
+      add('palm', root, GLOVE, ellipsoid(V(0.002, 0.0035, -0.050), 0.034, 0.0092, 0.042), [-0.04, -0.012, -0.1, 0.04, 0.02, -0.002]); // back, only slightly arched
+      add('palm', root, GLOVE, ellipsoid(V(-0.023, -0.0055, -0.032), 0.0155, 0.0125, 0.025), [-0.045, -0.025, -0.064, 0.0, 0.012, 0.0]); // thenar
+      add('palm', cup, GLOVE, ellipsoid(V(0.026, -0.006, -0.031), 0.0125, 0.0105, 0.023), [0.008, -0.022, -0.06, 0.044, 0.01, 0.0]); // heel
+      // Wrist: a snug knit band, then the smooth gauntlet cuff (a crisp step at its edge) reaching up under the sleeve
+      add('palm', root, KNIT, cuff(-0.006, 0.037, 0.0302, 0.0207, 0.004, 0.0312, 0.0230), [-0.04, -0.03, -0.012, 0.04, 0.03, 0.045]);
+      add('pad', root, CUFF, cuff(0.035, 0.105, 0.0326, 0.0246, 0.0028, 0.0352, 0.0295), [-0.045, -0.04, 0.026, 0.045, 0.04, 0.113]);
+      // Knuckle guard: a low moulded strip carrying one flat-topped plate per knuckle (grooves between them, not round
+      // knuckles), and a stitched, padded panel over the back of the hand with a crisp edge
+      add('pad', root, PAD, ellipsoid(V(0.0, 0.0108, -0.081), 0.036, 0.0040, 0.0098), [-0.04, 0.0, -0.095, 0.04, 0.02, -0.068]);
+      for (const [x, z] of [[-0.027, -0.086], [-0.009, -0.090], [0.010, -0.087], [0.027, -0.078]]) {
+        add('pad', x > 0 ? cup : root, PAD, roundBox(x, 0.0122, z, 0.0079, 0.0030, 0.0074, 0.0024), [x - 0.01, 0.0, z - 0.01, x + 0.01, 0.02, z + 0.01]);
+      }
+      add('pad', root, GLOVE, roundBox(0.002, 0.0112, -0.046, 0.0265, 0.0030, 0.0235, 0.0026), [-0.03, 0.002, -0.075, 0.034, 0.02, -0.018]);
+      // Fingers: each phalanx a round cone, barely tapered so the glove's finger is an even cloth tube without a bulge
+      // at every joint; the first one reaches back into the palm so the base blends in
+      for (const [name, d] of Object.entries(GLOVE_FINGERS)) {
+        const js = fingers[name];
+        for (let k = 0; k < 3; k++) {
+          const a = at(js[k]), b = at(js[k], -d.len[k] + (k === 2 ? 0 : 0));
+          const tip = k === 2 ? at(js[2], -(d.len[2] - d.r[3])) : b;
+          const a2 = k === 0 ? at(js[0], 0.010) : a;
+          add('f:' + name, js[k], GLOVE, roundCone(a2, tip, (d.r[k] + d.r[k + 1]) * 0.5 + 0.0003, d.r[k + 1] + 0.0003, yAxisOf(js[k]), 0.86), boxAround([a2, tip], d.r[k] * 1.3));
+          prims[prims.length - 1].len = d.len[k]; prims[prims.length - 1].r = d.r[k]; prims[prims.length - 1].tip = k === 2;
+        }
+        // padded strip on the back of the first phalanx
+        {
+          const L = d.len[0], m = js[0].matrixWorld.clone().invert(), q = V(0, 0, 0);
+          const pb = roundBox(0, d.r[0] * 0.78, -L * 0.52, d.r[0] * 0.66, 0.0018, L * 0.5 - 0.0075, 0.0014);
+          const ends = [at(js[0], -0.006), at(js[0], -L + 0.006)];
+          add('pad', js[0], PAD, (x, y, z) => { q.set(x, y, z).applyMatrix4(m); return pb(q.x, q.y, q.z); }, boxAround(ends, d.r[0] * 1.2));
+        }
+      }
+      {
+        const [t0, t1, t2] = fingers.thumb;
+        const tp = [at(t0), at(t1), at(t2), at(t2, -0.023 + 0.0074)];
+        add('f:thumb', t0, GLOVE, roundCone(tp[0], tp[1], 0.0150, 0.0108, yAxisOf(t0), 0.82), boxAround(tp.slice(0, 2), 0.02));
+        add('f:thumb', t1, GLOVE, roundCone(tp[1], tp[2], 0.0098, 0.0088, yAxisOf(t1), 0.86), boxAround(tp.slice(1, 3), 0.013));
+        add('f:thumb', t2, GLOVE, roundCone(tp[2], tp[3], 0.0088, 0.0074, yAxisOf(t2), 0.86), boxAround(tp.slice(2, 4), 0.012));
+        const tl = prims.slice(-3);
+        [[0.040, 0.0150], [0.031, 0.0098], [0.023, 0.0088]].forEach(([len, r], k) => { tl[k].len = len; tl[k].r = r; tl[k].tip = k === 2; });
+      }
+
+      // ---- field: palm parts blend smoothly; each finger blends with the palm but never with its neighbours ----
+      const M = 0.012;
+      for (const p of prims) { p.box[0] -= M; p.box[1] -= M; p.box[2] -= M; p.box[3] += M; p.box[4] += M; p.box[5] += M; }
+      const smin = (a, b, k) => {
+        const h = Math.max(k - Math.abs(a - b), 0) / k;
+        return Math.min(a, b) - h * h * k * 0.25;
+      };
+      const palmP = prims.filter((p) => p.group === 'palm'), padP = prims.filter((p) => p.group === 'pad');
+      const fingerG = Object.keys(fingers).map((n) => prims.filter((p) => p.group === 'f:' + n));
+      const inBox = (p, x, y, z) => { const b = p.box; return x > b[0] && y > b[1] && z > b[2] && x < b[3] && y < b[4] && z < b[5]; };
+      const field = (x, y, z) => {
+        let P = 1;
+        for (const p of palmP) if (inBox(p, x, y, z)) P = smin(P, p.d(x, y, z), 0.008);
+        let D = P;
+        for (const g of fingerG) {
+          let F = 1;
+          for (const p of g) if (inBox(p, x, y, z)) F = smin(F, p.d(x, y, z), 0.0025);
+          if (F < 0.02) D = Math.min(D, smin(P, F, 0.0065));
+        }
+        for (const p of padP) if (inBox(p, x, y, z)) D = smin(D, p.d(x, y, z), 0.0018);
+        return D;
+      };
+
+      // ---- surface nets on a 2.1 mm grid ----
+      const h = 0.0021;
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const p of prims) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p.box[i] + M * 0.5); hi[i] = Math.max(hi[i], p.box[i + 3] - M * 0.5); }
+      const nx = Math.ceil((hi[0] - lo[0]) / h) + 2, ny = Math.ceil((hi[1] - lo[1]) / h) + 2, nz = Math.ceil((hi[2] - lo[2]) / h) + 2;
+      const ox = lo[0] - h * 0.5, oy = lo[1] - h * 0.5, oz = lo[2] - h * 0.5;
+      const f = new Float32Array(nx * ny * nz);
+      const I = (i, j, k) => i + nx * (j + ny * k);
+      for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) f[I(i, j, k)] = field(ox + i * h, oy + j * h, oz + k * h);
+      const cell = new Int32Array(nx * ny * nz).fill(-1);
+      const pos = [];
+      const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+      const cv = new Float32Array(8);
+      for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+        let mask = 0;
+        for (let c = 0; c < 8; c++) {
+          cv[c] = f[I(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))];
+          if (cv[c] < 0) mask |= 1 << c;
+        }
+        if (mask === 0 || mask === 255) continue;
+        let sx = 0, sy = 0, sz = 0, n = 0;
+        for (const [a, b] of EDGES) {
+          if ((cv[a] < 0) === (cv[b] < 0)) continue;
+          const t = cv[a] / (cv[a] - cv[b]);
+          sx += (a & 1) + ((b & 1) - (a & 1)) * t;
+          sy += ((a >> 1) & 1) + (((b >> 1) & 1) - ((a >> 1) & 1)) * t;
+          sz += ((a >> 2) & 1) + (((b >> 2) & 1) - ((a >> 2) & 1)) * t;
+          n++;
+        }
+        cell[I(i, j, k)] = pos.length / 3;
+        pos.push(ox + (i + sx / n) * h, oy + (j + sy / n) * h, oz + (k + sz / n) * h);
+      }
+      const tris = [];
+      const quad = (a, b, c, d, flip) => {
+        if (a < 0 || b < 0 || c < 0 || d < 0) return;
+        if (flip) tris.push(a, c, b, a, d, c); else tris.push(a, b, c, a, c, d);
+      };
+      for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+        const v = f[I(i, j, k)] < 0;
+        if (v !== (f[I(i + 1, j, k)] < 0)) quad(cell[I(i, j - 1, k - 1)], cell[I(i, j, k - 1)], cell[I(i, j, k)], cell[I(i, j - 1, k)], v);
+        if (v !== (f[I(i, j + 1, k)] < 0)) quad(cell[I(i - 1, j, k - 1)], cell[I(i - 1, j, k)], cell[I(i, j, k)], cell[I(i, j, k - 1)], v);
+        if (v !== (f[I(i, j, k + 1)] < 0)) quad(cell[I(i - 1, j - 1, k)], cell[I(i, j - 1, k)], cell[I(i, j, k)], cell[I(i - 1, j, k)], v);
+      }
+
+      // ---- per vertex: normal from the field, colour from the nearest part, uv, skin weights ----
+      const nv = pos.length / 3;
+      const nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+      const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
+      const prt = new Float32Array(nv * 4), sem = new Float32Array(nv * 3);
+      const bInv = bones.map((b) => b.matrixWorld.clone().invert()), q = V(0, 0, 0);
+      const e = 0.0005;
+      const wb = new Float32Array(bones.length);
+      for (let v = 0; v < nv; v++) {
+        const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+        let gx = field(x + e, y, z) - field(x - e, y, z), gy = field(x, y + e, z) - field(x, y - e, z), gz = field(x, y, z + e) - field(x, y, z - e);
+        const gl = Math.hypot(gx, gy, gz) || 1;
+        gx /= gl; gy /= gl; gz /= gl;
+        nor[v * 3] = gx; nor[v * 3 + 1] = gy; nor[v * 3 + 2] = gz;
+        wb.fill(0);
+        let best = Infinity, bestP = null, bestF = null, bestFd = Infinity;
+        for (const p of prims) {
+          if (!inBox(p, x, y, z)) continue;
+          const d = Math.max(0, p.d(x, y, z));
+          if (p.len && d < bestFd) { bestFd = d; bestF = p; }
+          const pd = p.group === 'pad' ? d - 0.0008 : d; // thin details win their colour
+          if (pd < best) { best = pd; bestP = p; }
+          if (p.group !== 'pad') wb[p.bone] = Math.max(wb[p.bone], Math.exp(-d / 0.0022));
+        }
+        // the cuff end follows the wrist bone, blending into the hand over the last ~2.5 cm
+        {
+          let tot = 0;
+          for (let b = 0; b < wb.length; b++) tot += wb[b];
+          const s = Math.max(0, Math.min(1, (z + 0.012) / 0.026)), k = s * s * (3 - 2 * s);
+          if (tot > 0) for (let b = 0; b < wb.length; b++) wb[b] *= (1 - k) / tot;
+          wb[WRIST] += tot > 0 ? k : 1;
+        }
+        let c = bestP ? bestP.color : GLOVE;
+        if (bestP && bestP.group === 'palm' && bestP.color === GLOVE && gy < -0.55 && z < -0.014) c = PALM;
+        col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
+        // shader detail: part masks (knit, palm, pad, cuff), distance to the nearest seam, joint creases
+        prt[v * 4] = c === KNIT ? 1 : 0; prt[v * 4 + 1] = c === PALM ? 1 : 0; prt[v * 4 + 2] = c === PAD ? 1 : 0; prt[v * 4 + 3] = c === CUFF ? 1 : 0;
+        let seam = 0.01, joint = 0.02, side = 0;
+        if (bestF && bestFd < 0.003) {
+          // fingers: a seam down each side between the back and palm panels; creases across each joint
+          q.set(x, y, z).applyMatrix4(bInv[bestF.bone]);
+          const t = -q.z;
+          side = Math.max(-1, Math.min(1, q.y / (bestF.r * 0.86)));
+          seam = Math.abs(q.y + 0.0008);
+          joint = bestF.tip || Math.abs(t) < Math.abs(t - bestF.len) ? t : t - bestF.len;
+        } else if (bestP && (c === GLOVE || c === PALM) && z < -0.008) {
+          // hand edges: the side seam runs on round the palm; a stitch line just inside the back panel's edge
+          if (Math.abs(gx) > 0.55) seam = Math.abs(y + 0.0015);
+          if (gy > 0.3 && y > 0.006) {
+            const qx = Math.abs(x - 0.002) - 0.0249 + 0.0026, qz = Math.abs(z + 0.046) - 0.0219 + 0.0026;
+            seam = Math.min(seam, Math.abs(Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - 0.0026));
+          }
+        }
+        sem[v * 3] = seam; sem[v * 3 + 1] = joint; sem[v * 3 + 2] = side;
+        // box-projected fabric coordinates (the weave has no direction, so the projection seams do not show)
+        const ax = Math.abs(gx), ay = Math.abs(gy), az = Math.abs(gz), S = 60;
+        if (ay >= ax && ay >= az) { uv[v * 2] = x * S; uv[v * 2 + 1] = z * S; }
+        else if (ax >= az) { uv[v * 2] = z * S; uv[v * 2 + 1] = y * S; }
+        else { uv[v * 2] = x * S; uv[v * 2 + 1] = y * S; }
+        // four strongest bones
+        let sum = 0;
+        for (let s = 0; s < 4; s++) {
+          let bi = 0, bw = -1;
+          for (let b = 0; b < wb.length; b++) if (wb[b] > bw) { bw = wb[b]; bi = b; }
+          si[v * 4 + s] = bi; sw[v * 4 + s] = Math.max(bw, 0); sum += Math.max(bw, 0);
+          wb[bi] = -1;
+        }
+        if (sum <= 0) { si[v * 4] = 0; sw[v * 4] = 1; sum = 1; }
+        for (let s = 0; s < 4; s++) sw[v * 4 + s] /= sum;
+      }
+      // keep the winding facing out (along the field gradient)
+      const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+      for (let t = 0; t < tris.length; t += 3) {
+        const a = tris[t], b = tris[t + 1], c = tris[t + 2];
+        A.fromArray(pos, a * 3); B.fromArray(pos, b * 3).sub(A); C.fromArray(pos, c * 3).sub(A);
+        B.cross(C);
+        if (B.x * (nor[a * 3] + nor[b * 3] + nor[c * 3]) + B.y * (nor[a * 3 + 1] + nor[b * 3 + 1] + nor[c * 3 + 1]) + B.z * (nor[a * 3 + 2] + nor[b * 3 + 2] + nor[c * 3 + 2]) < 0) {
+          tris[t + 1] = c; tris[t + 2] = b;
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      geo.setAttribute('gPart', new THREE.BufferAttribute(prt, 4));
+      geo.setAttribute('gSeam', new THREE.BufferAttribute(sem, 3));
+      geo.setIndex(tris);
+      return geo;
+    }
+
+    // Glove cloth: a sheen layer (fabric catches light at grazing angles, skin does not) and surface detail worked out
+    // per pixel from the rest-pose position and the template's seam/crease attributes, so it stays sharp at any
+    // mesh density: side seams with a stitch row, creases across the finger joints on the palm side and bunched
+    // fabric over them on the back, ribbed knit at the wrist, a finer grain on the palm, smooth moulded pads.
+    function createGloveMaterial(fabric) {
+      const mat = new THREE.MeshPhysicalMaterial({
+        vertexColors: true, metalness: 0.0, roughness: 0.82, bumpMap: fabric, bumpScale: 0.5,
+        sheen: 1.0, sheenColor: new THREE.Color(0x3c3e40), sheenRoughness: 0.55
       });
-      const mesh = new THREE.SkinnedMesh(mergeGeometries(geos, false), material);
+      mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute vec4 gPart;\nattribute vec3 gSeam;\nvarying vec3 vRest;\nvarying vec4 vPart;\nvarying vec3 vSeam;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vPart = gPart; vSeam = gSeam;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>
+varying vec3 vRest;
+varying vec4 vPart;
+varying vec3 vSeam;
+float gHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float gNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(gHash(i), gHash(i + vec3(1, 0, 0)), f.x), mix(gHash(i + vec3(0, 1, 0)), gHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(gHash(i + vec3(0, 0, 1)), gHash(i + vec3(1, 0, 1)), f.x), mix(gHash(i + vec3(0, 1, 1)), gHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float gGroove;
+// surface height (m) relative to the smooth surface
+float gloveHeight() {
+  vec3 p = vRest;
+  float knit = vPart.x, palm = vPart.y, pad = vPart.z, cuff = vPart.w;
+  float px = length(fwidth(p));                       // metres per pixel: fade detail that would shimmer
+  float H = 0.0;
+  // knit band: ribs running along the forearm
+  float a = atan(p.y / 0.021, p.x / 0.0305);
+  H += knit * 0.00045 * pow(0.5 + 0.5 * cos(a * 34.0), 0.6) * (1.0 - smoothstep(0.0006, 0.0016, px));
+  // grain: woven back, finer suede palm, fine texture on the gauntlet, almost none on the moulded pads
+  float fine = 1.0 - smoothstep(0.0003, 0.0008, px);
+  H += (1.0 - knit - pad - cuff - palm) * 0.00010 * gNoise(p * 1400.0) * fine;
+  H += palm * 0.00012 * gNoise(p * 2300.0) * fine;
+  H += cuff * 0.00007 * gNoise(p * 900.0);
+  H += pad * 0.00004 * gNoise(p * 700.0);
+  // seams: a groove with a stitch row beside it
+  float sd = vSeam.x;
+  gGroove = 1.0 - smoothstep(0.0002, 0.0008, sd);
+  H -= 0.00045 * gGroove;
+  float row = 1.0 - smoothstep(0.00025, 0.00055, abs(sd - 0.0014));
+  float dash = smoothstep(-0.1, 0.5, sin(dot(p, vec3(1.0, 0.8, 1.2)) * 2300.0));
+  H += 0.00022 * row * dash * fine;
+  // finger joints: sharp creases on the palm side, soft bunched folds on the back
+  float s = vSeam.y, side = vSeam.z;
+  float under = smoothstep(-0.15, -0.6, side), back = smoothstep(0.05, 0.55, side);
+  float cr = exp(-pow(s / 0.0007, 2.0)) + 0.5 * exp(-pow((s - 0.0026) / 0.0006, 2.0)) + 0.5 * exp(-pow((s + 0.0026) / 0.0006, 2.0));
+  H -= under * 0.0005 * cr;
+  gGroove = max(gGroove, under * cr * 0.7);
+  H += back * 0.00030 * sin(s * 1900.0 + gNoise(p * 500.0) * 3.0) * exp(-pow(s / 0.0055, 2.0));
+  return H;
+}`)
+          .replace('#include <color_fragment>', '#include <color_fragment>\nfloat gH = gloveHeight();\ndiffuseColor.rgb *= 1.0 - 0.45 * gGroove;')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.97, vPart.x);\nroughnessFactor = mix(roughnessFactor, 0.6, vPart.z);\nroughnessFactor = mix(roughnessFactor, 0.9, vPart.y);')
+          // perturbNormalArb normalises the screen derivatives, so the height (m) goes in as a slope
+          .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(
+            'normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );',
+            'normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd() + vec2( dFdx( gH ) / max( length( dFdx( vViewPosition ) ), 1e-6 ), dFdy( gH ) / max( length( dFdy( vViewPosition ) ), 1e-6 ) ), faceDirection );'));
+      };
+      return mat;
+    }
+
+    function buildGloveHand(material) {
+      if (!gloveTemplate) gloveTemplate = createGloveTemplate();
+      const { root, bones, fingers, cup, wrist } = makeGloveBones();
+      const mesh = new THREE.SkinnedMesh(gloveTemplate, material);
       mesh.add(root);
+      mesh.updateMatrixWorld(true);
       mesh.bind(new THREE.Skeleton(bones));
       mesh.frustumCulled = false;
-      return { mesh, fingers };
+      return { mesh, fingers, cup, wrist };
     }
 
     // pose: { finger: [flexBase, flexMid, flexTip, splay?, roll?] } added to the rest angles (negative flex curls)
     function poseHand(hand, pose) {
       for (const [name, v] of Object.entries(pose)) {
+        if (name === 'cup') continue;
         const js = hand.fingers[name];
         for (let k = 0; k < 3; k++) js[k].rotation.x = js[k].userData.base.x + (v[k] || 0);
         js[0].rotation.y = js[0].userData.base.y + (v[3] || 0);
         js[0].rotation.z = js[0].userData.base.z + (v[4] || 0);
       }
+      // cup > 0 folds the little-finger side of the palm toward the palm
+      if (hand.cup) hand.cup.rotation.z = -(pose.cup || 0);
     }
 
     // Orientation of a hand from its knuckle line (index -> pinky) and the back-of-hand direction
@@ -3953,8 +4260,8 @@
         stipple.repeat.set(70, 70);
         const gripMat = new THREE.MeshStandardMaterial({ color: 0x232425, metalness: 0.0, roughness: 0.82, bumpMap: stipple, bumpScale: 1.6 });
         const gloveFabric = createFabricMap();
-        gloveFabric.repeat.set(5, 2);
-        const gloveMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.0, roughness: 0.86, bumpMap: gloveFabric, bumpScale: 0.6 });
+        gloveFabric.repeat.set(1, 1);
+        const gloveMat = createGloveMaterial(gloveFabric);
         const sleeveFabric = createFabricMap();
         sleeveFabric.repeat.set(10, 14);
         const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x1c2027, roughness: 0.94, bumpMap: sleeveFabric, bumpScale: 0.8, side: THREE.DoubleSide });
@@ -4121,18 +4428,25 @@
           push: this.magSockets.push.clone().invert()
         };
 
+        // Real two-hand grip (tests/grip/pose.mjs + gripfit.js): firing hand's back to the right, the grip across the palm
+        // diagonally, index along the frame to the trigger; support hand over the firing fingers from the left, both
+        // thumbs forward on the left side. Fitted for contact with the gun and with each other (real skinned surfaces),
+        // the wrists close to straight along the forearms.
         this.grip = {
-          R: { wrist: [0.0387, -0.0723, 0.0786], rot: [0.338, 0.447, 0.09], knuckles: [0, -CA, SA], back: [1, 0, -0.58] },
-          L: { wrist: [-0.0759, -0.0654, 0.0529], rot: [0.232, -0.155, -0.027], knuckles: [0, -CA, SA], back: [-0.7, 0, -0.7] },
-          fingersR: { index: [0, -0.58, -1.4, -0.2], middle: [-0.96, -1.69, -0.45, -0.2], ring: [-1.17, -1.44, -0.58, -0.2], pinky: [-1.05, -1.05, -0.68, -0.12], thumb: [-0.57, 0.32, 0.24, -0.23, 0.17] },
-          fingersL: { index: [-0.06, -1.56, -0.37, -0.2], middle: [-0.58, -1.37, 0, 0.02], ring: [-0.66, -1.19, -0.11, -0.03], pinky: [-0.69, -1.07, -0.18, -0.13], thumb: [0.19, 0.18, 0.11, -0.36, 1.1] }
+          R: { wrist: [0.0503, -0.0663, 0.0762], rot: [0.005, -0.047, 0.076], knuckles: [-0.129, -0.989, -0.074], back: [0.952, -0.103, -0.289] },
+          L: { wrist: [-0.0676, -0.0759, 0.0679], rot: [-0.002, 0.1, 0.101], knuckles: [0.192, -0.981, -0.018], back: [-0.916, -0.173, -0.363] },
+          fingersR: { index: [0, -0.48, -1.4, -0.2], middle: [-0.85, -1.7, -0.39, -0.2], ring: [-0.99, -1.58, -0.37, -0.18], pinky: [-0.79, -1.24, -0.51, -0.15], thumb: [-0.61, 0.25, 0.26, -0.4, 0.39], cup: 0 },
+          fingersL: { index: [-0.53, -0.98, -1.04, 0.2], middle: [-0.28, -1.55, -0.05, -0.07], ring: [-0.46, -1.32, 0, -0.2], pinky: [-0.35, -1.25, -0.02, -0.2], thumb: [0.14, 0.02, -0.02, -0.36, 0.05], cup: 0 }
         };
         this.applyGrip();
 
         this.arms = [
-          // Shoulders sit well below the eye; elbows tuck down and in so the sleeves fall out of frame
-          this.makeArm(sleeveMat, this.handRootR, [0.22, -0.30, 0.25], [0.7, -0.7, 0], 1.3),
-          this.makeArm(sleeveMat, this.handRootL, [-0.22, -0.30, 0.25], [-0.7, -0.7, 0], 4.1)
+          // Shoulders in camera space, [ready, aimed]. Aimed: narrow, below the eye, elbows bent down and a little out, so the
+          // forearms rise from the lower corners toward the gun (reference).
+          // Ready / sprint / reload keep the wider, lower shoulders those close poses were made with. The glove cuffs bend
+          // along the forearms (wrist bone)
+          this.makeArm(sleeveMat, this.handR, [[0.28, -0.34, 0.25], [0.15, -0.3, 0.15]], [[0.9, -0.4, 0], [0.6, -0.8, 0]], 1.3),
+          this.makeArm(sleeveMat, this.handL, [[-0.28, -0.34, 0.25], [-0.15, -0.3, 0.15]], [[-0.9, -0.4, 0], [-0.6, -0.8, 0]], 4.1)
         ];
 
         // 40ms Muzzle Flash (PointLight + Layered Organic Starburst Planes)
@@ -4280,32 +4594,40 @@
         poseHand(this.handL, g.fingersL);
       }
 
-      // Sleeve pair from a fixed shoulder (camera space) to the glove cuff, solved each frame with two-bone IK
-      makeArm(mat, hand, shoulder, pole, seed) {
-        const upperLen = 0.29, foreLen = 0.27;
+      // Sleeve pair from a fixed shoulder (camera space) to the glove cuff, solved each frame with two-bone IK.
+      // The glove's wrist bone is aimed at the elbow, so the cuff and sleeve line up with the forearm.
+      makeArm(mat, glove, shoulder, pole, seed) {
+        // the forearm sleeve ends cuffLen short of the wrist pivot, over the glove's gauntlet (which reaches 10.5 cm)
+        const upperLen = 0.29, cuffLen = 0.088, foreLen = 0.304 - cuffLen;
         const upperGeo = mergeGeometries([
           createSleeveGeometry(upperLen, 0.052, 0.045, seed),
           new THREE.SphereGeometry(0.045, 12, 8).translate(0, upperLen, 0)
         ], false);
         const upper = new THREE.Mesh(upperGeo, mat);
-        const fore = new THREE.Mesh(createSleeveGeometry(foreLen, 0.044, 0.036, seed + 2), mat);
+        const fore = new THREE.Mesh(createSleeveGeometry(foreLen, 0.046, 0.0385, seed + 2, true, [foreLen - 0.07, 0.052, 0.042]), mat);
         for (const m of [upper, fore]) {
           m.layers.set(VIEW_LAYER);
           m.frustumCulled = false;
           this.camera.add(m);
         }
         return {
-          hand, upper, fore, upperLen, foreLen,
-          shoulder: new THREE.Vector3().fromArray(shoulder),
-          pole: new THREE.Vector3().fromArray(pole).normalize(),
-          wrist: new THREE.Vector3(0, 0, 0.034) // inside the glove cuff
+          glove, hand: glove.mesh, upper, fore, upperLen, foreLen,
+          cuffLen, side: Math.sign(shoulder[0][0]),
+          shoulders: shoulder.map((a) => new THREE.Vector3().fromArray(a)),
+          poles: pole.map((a) => new THREE.Vector3().fromArray(a).normalize()),
+          shoulder: new THREE.Vector3(), pole: new THREE.Vector3()
         };
       }
 
       solveArm(arm) {
-        const W = arm.hand.localToWorld(_v1.copy(arm.wrist));
+        const wb = arm.glove.wrist;
+        wb.quaternion.identity();
+        wb.parent.updateWorldMatrix(true, false);
+        const W = wb.parent.localToWorld(_v1.copy(wb.position));
         this.camera.worldToLocal(W);
-        const S = arm.shoulder, a = arm.upperLen, b = arm.foreLen;
+        const k = this.aimPose || 0;
+        const S = arm.shoulder.lerpVectors(arm.shoulders[0], arm.shoulders[1], k), a = arm.upperLen, b = arm.foreLen + arm.cuffLen;
+        arm.pole.lerpVectors(arm.poles[0], arm.poles[1], k).normalize();
         const dir = _v2.subVectors(W, S);
         const len = THREE.MathUtils.clamp(dir.length(), Math.abs(a - b) + 0.001, a + b - 0.001);
         dir.normalize();
@@ -4316,7 +4638,14 @@
         arm.upper.position.copy(S);
         arm.upper.quaternion.setFromUnitVectors(_up, _v5.subVectors(elbow, S).normalize());
         arm.fore.position.copy(elbow);
-        arm.fore.quaternion.setFromUnitVectors(_up, _v5.subVectors(W, elbow).normalize());
+        // forearm frame: +Y along the forearm, +X toward the upper outer side (where the sleeve patch sits)
+        const fy = _v5.subVectors(W, elbow).normalize();
+        const fx = _v7.set(arm.side * 0.45, 0.9, 0).addScaledVector(fy, -(arm.side * 0.45 * fy.x + 0.9 * fy.y)).normalize();
+        const fz = _v8.crossVectors(fx, fy);
+        arm.fore.quaternion.setFromRotationMatrix(_m1.makeBasis(fx, fy, fz));
+        // cuff along the forearm: aim the wrist bone's +Z (toward the elbow) in its parent's space
+        const E = wb.parent.worldToLocal(this.camera.localToWorld(_v6.copy(elbow))).sub(wb.position).normalize();
+        wb.quaternion.setFromUnitVectors(_vmZ, E);
       }
 
       reset() {
@@ -4589,6 +4918,7 @@
             const A = pa[n], B = pb[n], o = out[n] || (out[n] = []);
             for (let i = 0; i < 5; i++) o[i] = (A[i] || 0) + ((B[i] || 0) - (A[i] || 0)) * w;
           }
+          out.cup = (pa.cup || 0) + ((pb.cup || 0) - (pa.cup || 0)) * w;
           return out;
         };
         const poseOf = (name) => (name === 'grip' ? this.grip.fingersL : this.fingerPoses[name]);
@@ -4887,6 +5217,7 @@
         this.aimW += (aimOn - this.aimW) * (1 - Math.exp(-dt * (aimOn ? 10 : 5.5)));
         this.reloadW += ((this.reloading ? 1 : 0) - this.reloadW) * (1 - Math.exp(-dt * 8));
         const aw = this.aimW * this.aimW * (3 - 2 * this.aimW), ready = 1 - this.reloadW;
+        this.aimPose = aw * ready; // how far into the aimed pose (drives the viewmodel lens)
         // Gait: a figure-eight, side to side once per two steps and down on every footfall (steadier when aiming)
         const wa = (gait.amp || 0) * (gait.blend || 0) * (1 - 0.45 * aw), ph = gait.phase || 0;
         const fx = Math.sin(ph * 0.5) * (0.009 + sw * 0.016) * wa;
@@ -4916,8 +5247,7 @@
         tp -= sw * 0.30; tyw += sw * 0.34; tr += sw * 0.55;
         // Low ready: muzzle down, gun a little lower and canted in. Aiming: up toward the line of sight, arms out
         tx += (-0.004 + 0.004 * aw) * ready;
-        // Aimed (reference): the sights come up to eye level, so the gun is seen from straight behind, and a little
-        // closer than arm's length so the hands read large
+        // Aimed (reference): the sights come up to eye level, so the gun is seen from straight behind, at arm's length
         ty += (-0.012 + AIM_RAISE * aw) * ready;
         tz += (0.005 + AIM_PULL * aw) * ready;
         tp += (-0.17 + 0.18 * aw) * ready;
@@ -5438,7 +5768,7 @@
         this.composer.setPixelRatio(pr);
         this.composer.setSize(window.innerWidth, window.innerHeight);
         this.composer.addPass(new RenderPass(this.scene, this.camera));
-        this.vmPass = new ViewmodelPass(this.scene, this.camera);
+        this.vmPass = new ViewmodelPass(this.scene, this.camera, VM_FOV_READY);
         this.composer.addPass(this.vmPass);
 
         this.camPass = new ShaderPass(DualCamShader);
@@ -5988,6 +6318,10 @@
         );
         this.mouseDX = 0;
         this.mouseDY = 0;
+        // Viewmodel lens narrows with the aimed pose (the projection is rebuilt by the pass each frame)
+        const vmCam = this.vmPass.vmCamera;
+        vmCam.fov = VM_FOV_READY + (VM_FOV_AIM - VM_FOV_READY) * (this.weapon.aimPose || 0);
+        this.destruction.vmFovScale = Math.tan(THREE.MathUtils.degToRad(vmCam.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
 
         // 5. Destruction Pools & Cone-Only Micro-Dust Uniforms
         if (!paused) this.destruction.update(dt, this.camera, this.audio);
