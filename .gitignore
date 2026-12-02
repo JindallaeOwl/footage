@@ -1,3 +1,5 @@
 tests/node_modules/
 tests/*.png
 tests/*.webm
+tests/grip/compare_*.png
+tests/grip/aimpos.png
