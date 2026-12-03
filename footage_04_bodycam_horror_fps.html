@@ -4450,25 +4450,25 @@ float gloveHeight() {
           push: this.magSockets.push.clone().invert()
         };
 
-        // Real two-hand grip (tests/grip/pose.mjs + gripfit.js): firing hand's back to the right, the grip across the palm
-        // diagonally, index along the frame to the trigger; support hand over the firing fingers from the left, both
+        // Real two-hand grip (tests/grip/pose.mjs + gripfit.js): firing hand behind the grip with the thumb web under the
+        // slide, its back turned to the right and rear so hand and wrist cover the grip; support hand over the firing fingers from the left, both
         // thumbs forward on the left side. Fitted for contact with the gun and with each other (real skinned surfaces),
         // the wrists close to straight along the forearms.
         this.grip = {
-          R: { wrist: [0.0503, -0.0663, 0.0762], rot: [0.005, -0.047, 0.076], knuckles: [-0.129, -0.989, -0.074], back: [0.952, -0.103, -0.289] },
-          L: { wrist: [-0.0676, -0.0759, 0.0679], rot: [-0.002, 0.1, 0.101], knuckles: [0.192, -0.981, -0.018], back: [-0.916, -0.173, -0.363] },
-          fingersR: { index: [0, -0.48, -1.4, -0.2], middle: [-0.85, -1.7, -0.39, -0.2], ring: [-0.99, -1.58, -0.37, -0.18], pinky: [-0.79, -1.24, -0.51, -0.15], thumb: [-0.61, 0.25, 0.26, -0.4, 0.39], cup: 0 },
-          fingersL: { index: [-0.53, -0.98, -1.04, 0.2], middle: [-0.28, -1.55, -0.05, -0.07], ring: [-0.46, -1.32, 0, -0.2], pinky: [-0.35, -1.25, -0.02, -0.2], thumb: [0.14, 0.02, -0.02, -0.36, 0.05], cup: 0 }
+          R: { wrist: [0.0103, -0.0732, 0.0897], knuckles: [0.027, -0.995, -0.101], back: [0.966, 0, 0.259] },
+          L: { wrist: [-0.042, -0.0691, 0.0732], knuckles: [0, -0.995, 0.105], back: [-1, 0, 0] },
+          fingersR: { index: [-0.49, -0.28, -0.81, -0.1], middle: [-0.96, -1.4, -0.65, -0.2], ring: [-1.08, -1.37, -0.55, 0], pinky: [-0.96, -1.16, -0.37, 0.01], thumb: [-0.52, 0.26, 0.16, -0.12, -0.15], cup: 0 },
+          fingersL: { index: [-0.76, -0.49, -1.27, -0.2], middle: [-1.04, -0.68, -1.08, -0.02], ring: [-1.16, -0.57, -0.99, -0.04], pinky: [-1.12, -0.75, -0.64, 0.15], thumb: [0.23, -0.31, 0.07, -0.38, -0.59], cup: 0 }
         };
         this.applyGrip();
 
         this.arms = [
-          // Shoulders in camera space, [ready, aimed]. Aimed: narrow, below the eye, elbows bent down and a little out, so the
+          // Shoulders in camera space, [ready, aimed]. Aimed: behind and below the lens, arms nearly straight, so the
           // forearms rise from the lower corners toward the gun (reference).
           // Ready / sprint / reload keep the wider, lower shoulders those close poses were made with. The glove cuffs bend
           // along the forearms (wrist bone)
-          this.makeArm(sleeveMat, this.handR, [[0.28, -0.34, 0.25], [0.15, -0.3, 0.15]], [[0.9, -0.4, 0], [0.6, -0.8, 0]], 1.3),
-          this.makeArm(sleeveMat, this.handL, [[-0.28, -0.34, 0.25], [-0.15, -0.3, 0.15]], [[-0.9, -0.4, 0], [-0.6, -0.8, 0]], 4.1)
+          this.makeArm(sleeveMat, this.handR, [[0.28, -0.34, 0.25], [0.2, -0.22, 0.25]], [[0.9, -0.4, 0], [0.7, -0.7, 0]], 1.3),
+          this.makeArm(sleeveMat, this.handL, [[-0.28, -0.34, 0.25], [-0.2, -0.22, 0.25]], [[-0.9, -0.4, 0], [-0.7, -0.7, 0]], 4.1)
         ];
 
         // 40ms Muzzle Flash (PointLight + Layered Organic Starburst Planes)
@@ -4757,10 +4757,10 @@ float gloveHeight() {
           slap: { index: [-0.55, -0.8, -0.45], middle: [-0.6, -0.85, -0.45], ring: [-0.65, -0.85, -0.45], pinky: [-0.7, -0.9, -0.45], thumb: [-0.15, -0.15, -0.1, 0, 0.4] },
           slide: { index: [-0.7, -1.1, -0.6], middle: [-0.8, -1.2, -0.6], ring: [-0.85, -1.2, -0.6], pinky: [-0.9, -1.2, -0.6], thumb: [-0.2, -0.3, -0.3, 0, 0.5] }
         };
-        this.rightIndexOff = [0.02, -0.08, -0.05, 0.32];
+        this.rightIndexOff = [-0.3, -0.1, -0.05, -0.2];
         this.rightThumbPress = [-0.55, -0.3, -0.35, 0.1, 0.1];
-        // Added to the grip thumb while the reload runs: joints bend a little so the thumb does not jut out straight
-        this.rightThumbReload = [0, -1.0, -1.0, 0, 0];
+        // Added to the grip thumb while the reload runs (none: the grip thumb already lies along the frame)
+        this.rightThumbReload = [0, 0, 0, 0, 0];
         // Overhand grab on the back of the slide: palm on top, fingers over the right flank, thumb on the left
         this.slideGripPos = new THREE.Vector3(-0.072, 0.034, 0.012);
         this.slideGripQuat = handQuaternion(new THREE.Quaternion(), [0, 0, -1], [0, 1, 0], true);
