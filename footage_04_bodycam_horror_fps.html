@@ -256,6 +256,26 @@
     // so the gun keeps its size on screen and the forearms rise from the lower corners (reference). The low ready, sprint
     // and reload stay at the close, wide framing they were measured with.
     const AIM_PULL = -0.084;
+    // Light added to the gloves and sleeves only (inside their shaders, so the gun's slide does not light up), so the
+    // black glove reads as cloth the way it does in the reference: there the glove's median brightness is ~0.7x its
+    // surroundings with highlights ~3x the median; with scene light alone it was ~0.3x where the flashlight lights
+    // the corridor. It is the flashlight's bounce: soft from all round plus a broad light from above, so with the
+    // torch off the hands stay as dark as the scene. Measured aimed, torch on: 0.29 -> 0.76 in the corridor and
+    // 0.56 -> 0.79 under the fluorescent light.
+    const HAND_BOUNCE = { soft: 0.6, top: 1.2 };
+    const handLightU = { value: new THREE.Vector2() }; // soft, top: bounce strength this frame (set by the game loop)
+    function injectHandLight(sh) {
+      sh.uniforms.uHandLight = handLightU;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec2 uHandLight;')
+        .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
+{
+  vec3 upV = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
+  float w = 0.5 + 0.5 * dot( normal, upV );
+  irradiance += uHandLight.x * mix( vec3( 0.27, 0.27, 0.25 ), vec3( 0.91, 0.90, 0.87 ), w );
+  irradiance += uHandLight.y * vec3( 0.91, 0.90, 0.87 ) * max( dot( normal, normalize( upV + vec3( 0.0, 0.0, 0.35 ) ) ), 0.0 );
+}`);
+    }
     const VM_FOV_READY = 72;
     const VM_FOV_AIM = 57.2;
 
@@ -4041,6 +4061,7 @@
         sheen: 1.0, sheenColor: new THREE.Color(0x3c3e40), sheenRoughness: 0.55
       });
       mat.onBeforeCompile = (sh) => {
+        injectHandLight(sh);
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nattribute vec4 gPart;\nattribute vec3 gSeam;\nvarying vec3 vRest;\nvarying vec4 vPart;\nvarying vec3 vSeam;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vPart = gPart; vSeam = gSeam;');
@@ -4265,6 +4286,7 @@ float gloveHeight() {
         const sleeveFabric = createFabricMap();
         sleeveFabric.repeat.set(10, 14);
         const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x1c2027, roughness: 0.94, bumpMap: sleeveFabric, bumpScale: 0.8, side: THREE.DoubleSide });
+        sleeveMat.onBeforeCompile = injectHandLight;
         this.lensMat = new THREE.MeshBasicMaterial({ color: 0xf2efe4 });
         this.vmMaterials = [slideMat, steelMat, frameMat, gripMat, gloveMat, sleeveMat];
 
@@ -5961,6 +5983,22 @@ float gloveHeight() {
         this.rig = { shakeP: 0, shakeY: 0, shakeR: 0, vf: 0, vs: 0, af: 0, as: 0 };
       }
 
+      // Light on the gloves and sleeves only (HAND_BOUNCE): the flashlight beam lights the corridor and that light comes
+      // back to the hands from all round, mostly from above where the camera sees their backs — weaker the farther
+      // the beam lands. Measured each frame.
+      updateHandLight() {
+        let B = 0;
+        if (this.weapon.flashlightOn) {
+          const cam = this.camera;
+          const P = cam.getWorldPosition(this._hlP || (this._hlP = new THREE.Vector3()));
+          const fwd = cam.getWorldDirection(this._hlF || (this._hlF = new THREE.Vector3()));
+          const h = Math.hypot(fwd.x, fwd.z) || 1;
+          const D = this.world.wallDistance(P.x, P.z, fwd.x / h, fwd.z / h, 12);
+          B = 0.35 + 0.65 / Math.max(1, D) ** 2;
+        }
+        handLightU.value.set(HAND_BOUNCE.soft * B, HAND_BOUNCE.top * B);
+      }
+
       resetPlayer() {
         this.world.gridToWorld(5, 11, this.playerPos);
         this.playerPos.y = 1.56; // realistic chest/collar bodycam mount height
@@ -6322,6 +6360,7 @@ float gloveHeight() {
         const vmCam = this.vmPass.vmCamera;
         vmCam.fov = VM_FOV_READY + (VM_FOV_AIM - VM_FOV_READY) * (this.weapon.aimPose || 0);
         this.destruction.vmFovScale = Math.tan(THREE.MathUtils.degToRad(vmCam.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+        this.updateHandLight();
 
         // 5. Destruction Pools & Cone-Only Micro-Dust Uniforms
         if (!paused) this.destruction.update(dt, this.camera, this.audio);
@@ -6361,6 +6400,7 @@ float gloveHeight() {
       try {
         window.__game = new BodycamHorrorGame();
         window.__game.__THREE = THREE; // for the test harness
+        window.__game.__HAND_BOUNCE = HAND_BOUNCE;
         document.getElementById('start-action').textContent = 'CLICK TO INITIALIZE CAM-04';
       } catch (err) {
         console.error('Initialization failed:', err);
