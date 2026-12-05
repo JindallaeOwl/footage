@@ -145,6 +145,9 @@ for (const tw of tweaks.length ? tweaks : [null]) {
     // real materials up close: ZOOM=<file> runs a render script (w, g, THREE) right before the screenshot
     await p.evaluate((src) => new Function('w', 'g', 'THREE', src)(window.__game.weapon, window.__game, window.__game.__THREE), fs.readFileSync(process.env.ZOOM, 'utf8'));
     await p.screenshot({ path: `${prefix}_${name}_zoom.png` });
+    // a render script may leave numbers in g.__report (e.g. pixel counts); they are printed
+    const rep = await p.evaluate(() => { const g = window.__game, r = g.__report; delete g.__report; return r || null; });
+    if (rep) console.log(name, 'report', JSON.stringify(rep));
     await p.evaluate(() => { const g = window.__game; if (g.__cr) g.composer.render = g.__cr; });
   }
   console.log(name, res === null ? '' : JSON.stringify(res));
