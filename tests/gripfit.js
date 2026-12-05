@@ -108,8 +108,8 @@ if (g.__fingerT) for (const k of ['R', 'L']) for (const [fn, arr] of Object.entr
 // Arms: shoulders beside and a little above the chest camera, elbows down and out (camera space, metres).
 // The wrist stays straight: the hand points along the forearm, so the forearms come in from the lower corners.
 const ARMS = {
-  R: { shoulder: [0.21, -0.21, 0.265], pole: [0.7, -0.7, 0.0] },
-  L: { shoulder: [-0.21, -0.21, 0.265], pole: [-0.7, -0.7, 0.0] },
+  R: { shoulder: [0.24, -0.33, 0.08], pole: [0.75, -0.65, 0.0] },
+  L: { shoulder: [-0.24, -0.33, 0.08], pole: [-0.75, -0.65, 0.0] },
 };
 if (g.__arms) Object.assign(ARMS, g.__arms);
 const UPPER = 0.29, FORE = 0.27;
