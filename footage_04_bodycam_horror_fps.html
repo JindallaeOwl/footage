@@ -4310,7 +4310,7 @@ float gloveHeight() {
         const frameOutline = [
           [0.149, -0.0005, 0.002], [0.151, -0.020, 0.002], [0.079, -0.021],
           [0.077, -0.044, 0.004], [0.071, -0.050, 0.004], [0.036, -0.0505, 0.008], [0.024, -0.042, 0.005],
-          [0.020, -0.040, 0.003], [-0.0063, -0.1156, 0.003], [-0.0535, -0.0992, 0.004],
+          [0.020, -0.040, 0.003], [0.0000, -0.0976, 0.003], [-0.0472, -0.0812, 0.004],
           [-0.0425, -0.063, 0.02], [-0.0295, -0.030], [-0.0335, -0.019, 0.004], [-0.038, -0.011, 0.003], [-0.032, -0.004, 0.003], [-0.022, -0.0005]
         ];
         const guardHole = [[0.0705, -0.025, 0.003], [0.0705, -0.0415, 0.004], [0.064, -0.0455, 0.004], [0.037, -0.0455, 0.006], [0.0285, -0.038, 0.004], [0.0305, -0.025, 0.002]];
@@ -4327,7 +4327,7 @@ float gloveHeight() {
         this.gunGroup.add(lens);
 
         // ---- Stippled grip (wider than the frame, fully rounded front and back straps, flared magwell) ----
-        const gripOutline = [[0.0175, -0.0385, 0.004], [-0.0068, -0.1125, 0.004], [-0.0495, -0.0975, 0.006], [-0.0395, -0.063, 0.02], [-0.0262, -0.0315, 0.006], [-0.012, -0.024, 0.007], [0.006, -0.0255, 0.005]];
+        const gripOutline = [[0.0175, -0.0385, 0.004], [-0.0005, -0.0945, 0.004], [-0.0432, -0.0795, 0.006], [-0.0395, -0.063, 0.02], [-0.0262, -0.0315, 0.006], [-0.012, -0.024, 0.007], [0.006, -0.0255, 0.005]];
         meshOf(this.gunGroup, [extrudeProfile(gripOutline, 0.0305, 0.0045, [], 4)], gripMat);
 
         // ---- Small parts: slide stop, takedown tabs, magazine release, pins, guide rod, trigger safety ----
@@ -4358,10 +4358,10 @@ float gloveHeight() {
         const slideGeos = [tint(slideBody, SLIDE)];
         const sx = (g, hex) => slideGeos.push(tint(flatUV(g), hex));
         sx(place(extrudeProfile([[0.010, 0.0115], [0.051, 0.0115], [0.051, 0.0305], [0.010, 0.0305]], 0.0034, 0.0004), -0.0109, 0, 0), SLIDE); // port's left wall
-        for (const s of [-1, 1]) sx(place(new RoundedBoxGeometry(0.0078, 0.0056, 0.008, 1, 0.0012), s * 0.0056, 0.0343, 0.014), STEEL_DARK); // rear sight, U notch between
-        sx(place(new RoundedBoxGeometry(0.0032, 0.0056, 0.006, 1, 0.0009), 0, 0.0343, -0.150), STEEL_DARK); // front sight
-        for (const s of [-1, 1]) sx(cylinderZ(0.0010, 0.0006, s * 0.0047, 0.0347, 0.0181, 8), DOT);
-        sx(cylinderZ(0.0010, 0.0006, 0, 0.0350, -0.1469, 8), DOT);
+        for (const s of [-1, 1]) sx(place(new RoundedBoxGeometry(0.0078, 0.0048, 0.008, 1, 0.0012), s * 0.0056, 0.0314, 0.014), STEEL_DARK); // rear sight, U notch between
+        sx(place(new RoundedBoxGeometry(0.0032, 0.0048, 0.006, 1, 0.0009), 0, 0.0314, -0.150), STEEL_DARK); // front sight
+        for (const s of [-1, 1]) sx(cylinderZ(0.0010, 0.0006, s * 0.0047, 0.0318, 0.0181, 8), DOT);
+        sx(cylinderZ(0.0010, 0.0006, 0, 0.0321, -0.1469, 8), DOT);
         sx(place(new RoundedBoxGeometry(0.0125, 0.0175, 0.0012, 1, 0.0005), 0, 0.0125, 0.0285), STEEL_DARK); // rear cover plate
         sx(place(new THREE.BoxGeometry(0.0012, 0.0034, 0.015), 0.0128, 0.0205, -0.003), STEEL_LIGHT); // extractor
         meshOf(this.slide, slideGeos, slideMat);
@@ -4390,7 +4390,7 @@ float gloveHeight() {
 
         // ---- Magazine, moved along the grip axis ----
         this.magazine = new THREE.Group();
-        this.magBase = new THREE.Vector3(0, -0.1074, 0.0299);
+        this.magBase = new THREE.Vector3(0, -0.0894, 0.0236);
         this.magAxis = new THREE.Vector3(0, CA, -SA);
         this.magSeatQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -GRIP_ANGLE);
         this.magazine.position.copy(this.magBase);
@@ -4398,9 +4398,9 @@ float gloveHeight() {
         const roundTilt = GRIP_ANGLE - Math.PI / 2;
         this.magMesh = meshOf(this.magazine, [
           tint(place(new RoundedBoxGeometry(0.0305, 0.0075, 0.054, 2, 0.003), 0, -0.0036, -0.001), FRAME),
-          tint(place(new THREE.BoxGeometry(0.0215, 0.098, 0.033), 0, 0.049, 0), STEEL),
-          tint(place(new THREE.CylinderGeometry(0.0048, 0.0048, 0.019, 12), 0, 0.1025, 0.002, roundTilt, 0, 0), BRASS),
-          tint(place(new THREE.SphereGeometry(0.0046, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.6, 1), 0, 0.1025 + SA * 0.0095, 0.002 - CA * 0.0095, roundTilt, 0, 0), COPPER)
+          tint(place(new THREE.BoxGeometry(0.0215, 0.0789, 0.033), 0, 0.03945, 0), STEEL),
+          tint(place(new THREE.CylinderGeometry(0.0048, 0.0048, 0.019, 12), 0, 0.0834, 0.002, roundTilt, 0, 0), BRASS),
+          tint(place(new THREE.SphereGeometry(0.0046, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.6, 1), 0, 0.0834 + SA * 0.0095, 0.002 - CA * 0.0095, roundTilt, 0, 0), COPPER)
         ], steelMat);
         this.gunGroup.add(this.magazine);
 
