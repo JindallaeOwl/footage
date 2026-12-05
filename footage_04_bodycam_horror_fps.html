@@ -252,10 +252,10 @@
     const SHOT_SHAKE = 0.055;
     // Aimed pose offsets from the low ready (m): up to put the sights at eye level, toward the lens to read larger
     const AIM_RAISE = 0.110;
-    // Aiming pushes the gun out to ~40 cm from the eye while the viewmodel lens narrows from VM_FOV_READY to VM_FOV_AIM,
+    // Aiming pushes the gun out to ~38 cm from the eye while the viewmodel lens narrows from VM_FOV_READY to VM_FOV_AIM,
     // so the gun keeps its size on screen and the forearms rise from the lower corners (reference). The low ready, sprint
     // and reload stay at the close, wide framing they were measured with.
-    const AIM_PULL = -0.084;
+    const AIM_PULL = -0.060;
     // Light added to the gloves and sleeves only (inside their shaders, so the gun's slide does not light up), so the
     // black glove reads as cloth the way it does in the reference: there the glove's median brightness is ~0.7x its
     // surroundings with highlights ~3x the median; with scene light alone it was ~0.3x where the flashlight lights
@@ -277,7 +277,11 @@
 }`);
     }
     const VM_FOV_READY = 72;
-    const VM_FOV_AIM = 57.2;
+    const VM_FOV_AIM = 54.4;
+    // Aimed, the whole picture (world and gun together) is framed lower so the sights sit ~41% down the frame
+    // (reference). A lens shift, not a tilt: where the sights point and where the shot lands stay together.
+    const AIM_SHIFT = 0.055;
+    const HAND_SCALE = 1.16; // gloved hands against the pistol (reference: both hands ~4.5x the slide width)
 
     // Observation window opening cut through a wall cell
     const WINDOW_SILL = 0.98;
@@ -3847,21 +3851,21 @@
 
       const cup = bones[1], WRIST = 2;
       // Palm: thumb-side half on the root, little-finger side on the cup bone (they overlap, so the skin blends)
-      add('palm', root, GLOVE, palm(-0.040, 0.010), [-0.05, -0.02, -0.1, 0.03, 0.025, 0.004]);
-      add('palm', cup, GLOVE, palm(-0.004, 0.040), [-0.02, -0.02, -0.1, 0.05, 0.025, 0.004]);
-      add('palm', root, GLOVE, ellipsoid(V(0.002, 0.0035, -0.050), 0.034, 0.0092, 0.042), [-0.04, -0.012, -0.1, 0.04, 0.02, -0.002]); // back, only slightly arched
+      add('palm', root, GLOVE, palm(-0.041, 0.010), [-0.05, -0.02, -0.1, 0.03, 0.025, 0.004]);
+      add('palm', cup, GLOVE, palm(-0.004, 0.0425), [-0.02, -0.02, -0.1, 0.05, 0.025, 0.004]);
+      add('palm', root, GLOVE, ellipsoid(V(0.002, 0.0035, -0.050), 0.037, 0.0098, 0.044), [-0.04, -0.012, -0.1, 0.04, 0.02, -0.002]); // back, only slightly arched
       add('palm', root, GLOVE, ellipsoid(V(-0.023, -0.0055, -0.032), 0.0155, 0.0125, 0.025), [-0.045, -0.025, -0.064, 0.0, 0.012, 0.0]); // thenar
       add('palm', cup, GLOVE, ellipsoid(V(0.026, -0.006, -0.031), 0.0125, 0.0105, 0.023), [0.008, -0.022, -0.06, 0.044, 0.01, 0.0]); // heel
       // Wrist: a snug knit band, then the smooth gauntlet cuff (a crisp step at its edge) reaching up under the sleeve
-      add('palm', root, KNIT, cuff(-0.006, 0.037, 0.0302, 0.0207, 0.004, 0.0312, 0.0230), [-0.04, -0.03, -0.012, 0.04, 0.03, 0.045]);
-      add('pad', root, CUFF, cuff(0.035, 0.105, 0.0326, 0.0246, 0.0028, 0.0352, 0.0295), [-0.045, -0.04, 0.026, 0.045, 0.04, 0.113]);
+      add('palm', root, KNIT, cuff(-0.006, 0.037, 0.0285, 0.0205, 0.004, 0.0292, 0.0222), [-0.04, -0.03, -0.012, 0.04, 0.03, 0.045]);
+      add('pad', root, CUFF, cuff(0.035, 0.105, 0.0306, 0.0240, 0.0028, 0.0345, 0.0292), [-0.045, -0.04, 0.026, 0.045, 0.04, 0.113]);
       // Knuckle guard: a low moulded strip carrying one flat-topped plate per knuckle (grooves between them, not round
       // knuckles), and a stitched, padded panel over the back of the hand with a crisp edge
       add('pad', root, PAD, ellipsoid(V(0.0, 0.0108, -0.081), 0.036, 0.0040, 0.0098), [-0.04, 0.0, -0.095, 0.04, 0.02, -0.068]);
       for (const [x, z] of [[-0.027, -0.086], [-0.009, -0.090], [0.010, -0.087], [0.027, -0.078]]) {
         add('pad', x > 0 ? cup : root, PAD, roundBox(x, 0.0122, z, 0.0079, 0.0030, 0.0074, 0.0024), [x - 0.01, 0.0, z - 0.01, x + 0.01, 0.02, z + 0.01]);
       }
-      add('pad', root, GLOVE, roundBox(0.002, 0.0112, -0.046, 0.0265, 0.0030, 0.0235, 0.0026), [-0.03, 0.002, -0.075, 0.034, 0.02, -0.018]);
+      add('pad', root, GLOVE, roundBox(0.002, 0.0104, -0.046, 0.0265, 0.0030, 0.0235, 0.0026), [-0.03, 0.002, -0.075, 0.034, 0.02, -0.018]);
       // Fingers: each phalanx a round cone, barely tapered so the glove's finger is an even cloth tube without a bulge
       // at every joint; the first one reaches back into the palm so the base blends in
       for (const [name, d] of Object.entries(GLOVE_FINGERS)) {
@@ -3982,11 +3986,11 @@
           if (pd < best) { best = pd; bestP = p; }
           if (p.group !== 'pad') wb[p.bone] = Math.max(wb[p.bone], Math.exp(-d / 0.0022));
         }
-        // the cuff end follows the wrist bone, blending into the hand over the last ~2.5 cm
+        // the cuff end follows the wrist bone, blending into the hand over ~4 cm
         {
           let tot = 0;
           for (let b = 0; b < wb.length; b++) tot += wb[b];
-          const s = Math.max(0, Math.min(1, (z + 0.012) / 0.026)), k = s * s * (3 - 2 * s);
+          const s = Math.max(0, Math.min(1, (z + 0.018) / 0.042)), k = s * s * (3 - 2 * s);
           if (tot > 0) for (let b = 0; b < wb.length; b++) wb[b] *= (1 - k) / tot;
           wb[WRIST] += tot > 0 ? k : 1;
         }
@@ -4053,8 +4057,8 @@
 
     // Glove cloth: a sheen layer (fabric catches light at grazing angles, skin does not) and surface detail worked out
     // per pixel from the rest-pose position and the template's seam/crease attributes, so it stays sharp at any
-    // mesh density: side seams with a stitch row, creases across the finger joints on the palm side and bunched
-    // fabric over them on the back, ribbed knit at the wrist, a finer grain on the palm, smooth moulded pads.
+    // mesh density: side seams, creases across the finger joints on the palm side and bunched
+    // fabric over them on the back, ribs across the wrist, a finer grain on the palm, smooth moulded pads.
     function createGloveMaterial(fabric) {
       const mat = new THREE.MeshPhysicalMaterial({
         vertexColors: true, metalness: 0.0, roughness: 0.82, bumpMap: fabric, bumpScale: 0.5,
@@ -4083,22 +4087,20 @@ float gloveHeight() {
   float knit = vPart.x, palm = vPart.y, pad = vPart.z, cuff = vPart.w;
   float px = length(fwidth(p));                       // metres per pixel: fade detail that would shimmer
   float H = 0.0;
-  // knit band: ribs running along the forearm
-  float a = atan(p.y / 0.021, p.x / 0.0305);
-  H += knit * 0.00045 * pow(0.5 + 0.5 * cos(a * 34.0), 0.6) * (1.0 - smoothstep(0.0006, 0.0016, px));
+  // wrist: ribs running across the forearm, coarser on the knit band, finer on the gauntlet (reference)
+  float wob = gNoise(p * 160.0) * 1.6;
+  H += knit * 0.00042 * pow(0.5 + 0.5 * cos(p.z * 2400.0 + wob), 0.6) * (1.0 - smoothstep(0.0006, 0.0013, px));
+  H += cuff * 0.00022 * pow(0.5 + 0.5 * cos(p.z * 3100.0 + p.x * 500.0 + wob), 0.6) * (1.0 - smoothstep(0.0005, 0.0010, px));
   // grain: woven back, finer suede palm, fine texture on the gauntlet, almost none on the moulded pads
   float fine = 1.0 - smoothstep(0.0003, 0.0008, px);
   H += (1.0 - knit - pad - cuff - palm) * 0.00010 * gNoise(p * 1400.0) * fine;
   H += palm * 0.00012 * gNoise(p * 2300.0) * fine;
   H += cuff * 0.00007 * gNoise(p * 900.0);
   H += pad * 0.00004 * gNoise(p * 700.0);
-  // seams: a groove with a stitch row beside it
+  // seams: a groove (no visible stitching in the reference)
   float sd = vSeam.x;
   gGroove = 1.0 - smoothstep(0.0002, 0.0008, sd);
   H -= 0.00045 * gGroove;
-  float row = 1.0 - smoothstep(0.00025, 0.00055, abs(sd - 0.0014));
-  float dash = smoothstep(-0.1, 0.5, sin(dot(p, vec3(1.0, 0.8, 1.2)) * 2300.0));
-  H += 0.00022 * row * dash * fine;
   // finger joints: sharp creases on the palm side, soft bunched folds on the back
   float s = vSeam.y, side = vSeam.z;
   float under = smoothstep(-0.15, -0.6, side), back = smoothstep(0.05, 0.55, side);
@@ -4418,7 +4420,10 @@ float gloveHeight() {
         // ---- Gloved hands (articulated, one skinned mesh each) with IK-driven sleeves ----
         this.handR = buildGloveHand(gloveMat);
         this.handRootR = new THREE.Object3D();
-        this.handRootR.add(this.handR.mesh);
+        const scaled = new THREE.Group(); // scale below the root, so grip and reload matrices stay unscaled
+        scaled.scale.setScalar(HAND_SCALE);
+        scaled.add(this.handR.mesh);
+        this.handRootR.add(scaled);
         this.gunGroup.add(this.handRootR);
 
         this.leftHand = new THREE.Group(); // support hand offset: the reload drives it away from the grip
@@ -4426,7 +4431,7 @@ float gloveHeight() {
         this.handL = buildGloveHand(gloveMat);
         this.handRootL = new THREE.Object3D();
         const mirror = new THREE.Group();
-        mirror.scale.x = -1; // left hand = mirrored right hand
+        mirror.scale.set(-HAND_SCALE, HAND_SCALE, HAND_SCALE); // left hand = mirrored right hand
         mirror.add(this.handL.mesh);
         this.handRootL.add(mirror);
         this.leftHand.add(this.handRootL);
@@ -4455,10 +4460,10 @@ float gloveHeight() {
         // thumbs forward on the left side. Fitted for contact with the gun and with each other (real skinned surfaces),
         // the wrists close to straight along the forearms.
         this.grip = {
-          R: { wrist: [0.0103, -0.0732, 0.0897], knuckles: [0.027, -0.995, -0.101], back: [0.966, 0, 0.259] },
-          L: { wrist: [-0.042, -0.0691, 0.0732], knuckles: [0, -0.995, 0.105], back: [-1, 0, 0] },
-          fingersR: { index: [-0.49, -0.28, -0.81, -0.1], middle: [-0.96, -1.4, -0.65, -0.2], ring: [-1.08, -1.37, -0.55, 0], pinky: [-0.96, -1.16, -0.37, 0.01], thumb: [-0.52, 0.26, 0.16, -0.12, -0.15], cup: 0 },
-          fingersL: { index: [-0.76, -0.49, -1.27, -0.2], middle: [-1.04, -0.68, -1.08, -0.02], ring: [-1.16, -0.57, -0.99, -0.04], pinky: [-1.12, -0.75, -0.64, 0.15], thumb: [0.23, -0.31, 0.07, -0.38, -0.59], cup: 0 }
+          R: { wrist: [0.0215, -0.0444, 0.0994], knuckles: [0.2, -0.976, 0.09], back: [0.974, 0.208, 0.087] },
+          L: { wrist: [-0.034, -0.0752, 0.074], knuckles: [-0.305, -0.926, -0.222], back: [-0.948, 0.274, 0.159] },
+          fingersR: { index: [0.28, -1.67, -1.3, -0.2], middle: [-0.46, -1.6, -1.16, -0.2], ring: [-1.04, -1.49, -0.79, -0.09], pinky: [-0.92, -1, -0.57, -0.12], thumb: [-0.33, 0.6, 0.4, 0.22, -0.54], cup: 0 },
+          fingersL: { index: [0, -0.3, -0.2, 0.09], middle: [-0.5, -0.82, -0.54, -0.18], ring: [-0.74, -0.94, -0.64, 0.12], pinky: [-1.3, -0.55, -0.62, 0.16], thumb: [0.51, -0.48, 0, -0.5, 0.83], cup: 0 }
         };
         this.applyGrip();
 
@@ -4467,8 +4472,8 @@ float gloveHeight() {
           // forearms rise from the lower corners toward the gun (reference).
           // Ready / sprint / reload keep the wider, lower shoulders those close poses were made with. The glove cuffs bend
           // along the forearms (wrist bone)
-          this.makeArm(sleeveMat, this.handR, [[0.28, -0.34, 0.25], [0.2, -0.22, 0.25]], [[0.9, -0.4, 0], [0.7, -0.7, 0]], 1.3),
-          this.makeArm(sleeveMat, this.handL, [[-0.28, -0.34, 0.25], [-0.2, -0.22, 0.25]], [[-0.9, -0.4, 0], [-0.7, -0.7, 0]], 4.1)
+          this.makeArm(sleeveMat, this.handR, [[0.28, -0.34, 0.25], [0.21, -0.21, 0.265]], [[0.9, -0.4, 0], [0.7, -0.7, 0]], 1.3),
+          this.makeArm(sleeveMat, this.handL, [[-0.28, -0.34, 0.25], [-0.21, -0.21, 0.265]], [[-0.9, -0.4, 0], [-0.7, -0.7, 0]], 4.1)
         ];
 
         // 40ms Muzzle Flash (PointLight + Layered Organic Starburst Planes)
@@ -4620,13 +4625,13 @@ float gloveHeight() {
       // The glove's wrist bone is aimed at the elbow, so the cuff and sleeve line up with the forearm.
       makeArm(mat, glove, shoulder, pole, seed) {
         // the forearm sleeve ends cuffLen short of the wrist pivot, over the glove's gauntlet (which reaches 10.5 cm)
-        const upperLen = 0.29, cuffLen = 0.088, foreLen = 0.304 - cuffLen;
+        const upperLen = 0.29, cuffLen = 0.088 * HAND_SCALE, foreLen = 0.304 - cuffLen;
         const upperGeo = mergeGeometries([
-          createSleeveGeometry(upperLen, 0.052, 0.045, seed),
-          new THREE.SphereGeometry(0.045, 12, 8).translate(0, upperLen, 0)
+          createSleeveGeometry(upperLen, 0.056, 0.049, seed),
+          new THREE.SphereGeometry(0.049, 12, 8).translate(0, upperLen, 0)
         ], false);
         const upper = new THREE.Mesh(upperGeo, mat);
-        const fore = new THREE.Mesh(createSleeveGeometry(foreLen, 0.046, 0.0385, seed + 2, true, [foreLen - 0.07, 0.052, 0.042]), mat);
+        const fore = new THREE.Mesh(createSleeveGeometry(foreLen, 0.050, 0.0425, seed + 2, true, [foreLen - 0.07, 0.052, 0.042]), mat);
         for (const m of [upper, fore]) {
           m.layers.set(VIEW_LAYER);
           m.frustumCulled = false;
@@ -4758,7 +4763,7 @@ float gloveHeight() {
           slide: { index: [-0.7, -1.1, -0.6], middle: [-0.8, -1.2, -0.6], ring: [-0.85, -1.2, -0.6], pinky: [-0.9, -1.2, -0.6], thumb: [-0.2, -0.3, -0.3, 0, 0.5] }
         };
         this.rightIndexOff = [-0.3, -0.1, -0.05, -0.2];
-        this.rightThumbPress = [-0.55, -0.3, -0.35, 0.1, 0.1];
+        this.rightThumbPress = [-0.42, 0.64, 0.2, -0.16, -0.57];
         // Added to the grip thumb while the reload runs (none: the grip thumb already lies along the frame)
         this.rightThumbReload = [0, 0, 0, 0, 0];
         // Overhand grab on the back of the slide: palm on top, fingers over the right flank, thumb on the left
@@ -6122,6 +6127,7 @@ float gloveHeight() {
           } else {
             this.isPlaying = false;
             this.keys.w = this.keys.a = this.keys.s = this.keys.d = this.keys.shift = false;
+            if (this.dev && this.dev.active) return; // dev view: keep the pose, no pause screen
             this.weapon.aiming = false;
             if (!this.isDead && this.startOverlay.classList.contains('hidden')) {
               this.pauseOverlay.classList.remove('hidden');
@@ -6208,7 +6214,7 @@ float gloveHeight() {
         const frameDt = Math.min(this.clock.getDelta(), 0.05);
         // The simulation freezes while the pause screen is up; only the OSD clock keeps running
         const paused = !this.pauseOverlay.classList.contains('hidden');
-        const dt = paused ? 0 : frameDt;
+        const dt = paused || (this.dev && this.dev.frozen()) ? 0 : frameDt;
         this.elapsed += dt;
         const t = this.elapsed;
 
@@ -6360,6 +6366,12 @@ float gloveHeight() {
         const vmCam = this.vmPass.vmCamera;
         vmCam.fov = VM_FOV_READY + (VM_FOV_AIM - VM_FOV_READY) * (this.weapon.aimPose || 0);
         this.destruction.vmFovScale = Math.tan(THREE.MathUtils.degToRad(vmCam.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+        // (set by hand: setViewOffset() would overwrite the aspect)
+        for (const c of [this.camera, vmCam]) {
+          c.view = c.view || { enabled: true, fullWidth: 1, fullHeight: 1, offsetX: 0, offsetY: 0, width: 1, height: 1 };
+          c.view.offsetY = AIM_SHIFT * (this.weapon.aimPose || 0);
+        }
+        this.camera.updateProjectionMatrix();
         this.updateHandLight();
 
         // 5. Destruction Pools & Cone-Only Micro-Dust Uniforms
@@ -6392,13 +6404,185 @@ float gloveHeight() {
         this.camPass.uniforms.uDamage.value = this.damageFlash;
         this.camPass.uniforms.uFlash.value = Math.max(0, this.weapon.flashTimer / FLASH_TIME);
 
-        this.composer.render();
+        if (!(this.dev && this.dev.draw())) this.composer.render();
+      }
+    }
+
+    // ---- Dev view (only when the page is opened with ?dev): ` freezes the moment and swaps the game camera for an
+    // orbit camera around the gun, to inspect the hands from any side. Fire / reload / aim still run the real code.
+    class DevView {
+      constructor(game) {
+        this.g = game;
+        this.active = false;
+        this.run = false; // time frozen until a shot, a reload, an aim change or T
+        this.S = { yaw: 200, pitch: 25, dist: 0.45, pan: new THREE.Vector3(), colour: false, gameView: false, gun: true, inf: true, hold: true };
+        this.cam = new THREE.PerspectiveCamera(30, 1, 0.005, 20);
+        this.cam.layers.enableAll();
+        this.hemi = new THREE.HemisphereLight(0xffffff, 0x666666, 2.4);
+        this.dir = new THREE.DirectionalLight(0xffffff, 1.4);
+        for (const l of [this.hemi, this.dir]) { l.layers.enableAll(); l.visible = false; game.scene.add(l); }
+        game.scene.add(this.dir.target);
+        this.grey = new THREE.Color(0x6a6f72);
+        const w = game.weapon;
+        this.flat = { R: new THREE.MeshStandardMaterial({ color: 0xc04040, roughness: 0.7 }), L: new THREE.MeshStandardMaterial({ color: 0x4060c0, roughness: 0.7 }) };
+        this.mats = { R: w.handR.mesh.material, L: w.handL.mesh.material };
+        this.gunMeshes = [];
+        w.gunGroup.traverse((o) => { if (o.isMesh) this.gunMeshes.push(o); });
+        this.fixT = new THREE.Vector3(); this.fixQ = new THREE.Quaternion();
+        this.tmpT = new THREE.Vector3(); this.tmpQ = new THREE.Quaternion();
+        this.centre = new THREE.Vector3(0.01, -0.06, 0.03); // gun space, between the hands
+        this.lastShot = -1e9;
+        this.presets = { 1: [0, 5], 2: [180, 5], 3: [90, 5], 4: [-90, 5], 5: [180, 85], 6: [180, -85] };
+
+        this.hud = document.createElement('div');
+        this.hud.style.cssText = 'position:fixed;left:10px;top:10px;z-index:99999;color:#fff;font:13px/1.5 monospace;background:rgba(0,0,0,.55);padding:8px 10px;pointer-events:none;white-space:pre;display:none';
+        this.pad = document.createElement('div');
+        this.pad.style.cssText = 'position:fixed;inset:0;z-index:99998;cursor:grab;display:none';
+        document.body.append(this.pad, this.hud);
+        this.bindInput();
+        setInterval(() => { if (this.active) this.showHud(); }, 250);
+      }
+
+      bindInput() {
+        const S = this.S, pad = this.pad;
+        let drag = null;
+        pad.addEventListener('contextmenu', (e) => e.preventDefault());
+        pad.addEventListener('pointerdown', (e) => { drag = { b: e.button, x: e.clientX, y: e.clientY }; pad.setPointerCapture(e.pointerId); pad.style.cursor = 'grabbing'; e.stopPropagation(); });
+        pad.addEventListener('pointerup', (e) => { drag = null; pad.style.cursor = 'grab'; e.stopPropagation(); });
+        for (const t of ['mousedown', 'mouseup', 'click']) pad.addEventListener(t, (e) => e.stopPropagation()); // keep the game's mouse handlers out
+        pad.addEventListener('pointermove', (e) => {
+          if (!drag) return;
+          const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+          drag.x = e.clientX; drag.y = e.clientY;
+          if (drag.b === 0) { S.yaw -= dx * 0.4; S.pitch = Math.max(-89, Math.min(89, S.pitch + dy * 0.4)); }
+          else {
+            const k = S.dist * 0.0015;
+            S.pan.addScaledVector(_v1.set(1, 0, 0).applyQuaternion(this.cam.quaternion), -dx * k)
+              .addScaledVector(_v1.set(0, 1, 0).applyQuaternion(this.cam.quaternion), dy * k);
+          }
+          this.showHud(); e.stopPropagation();
+        });
+        pad.addEventListener('wheel', (e) => { S.dist = Math.max(0.04, Math.min(2, S.dist * Math.exp(e.deltaY * 0.001))); this.showHud(); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        const mine = new Set(['Backquote', 'KeyC', 'KeyV', 'KeyG', 'KeyA', 'KeyR', 'KeyP', 'KeyF', 'Space', 'KeyL', 'KeyI', 'KeyK', 'KeyT',
+          'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'KeyW', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight']);
+        window.addEventListener('keydown', (e) => {
+          if (e.code === 'Backquote') { this.active ? this.exit() : this.enter(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+          if (!this.active || !mine.has(e.code)) return;
+          const w = this.g.weapon, c = e.code;
+          if (c === 'KeyC') S.colour = !S.colour;
+          else if (c === 'KeyV') S.gameView = !S.gameView;
+          else if (c === 'KeyG') S.gun = !S.gun;
+          else if (c === 'KeyA') { w.aiming = !w.aiming; this.run = true; setTimeout(() => this.grab(), 1200); }
+          else if (c === 'KeyR') { Object.assign(S, { yaw: 200, pitch: 25, dist: 0.45 }); S.pan.set(0, 0, 0); this.grab(); }
+          else if (c === 'KeyP') console.log('[dev view] ' + JSON.stringify({ yaw: +S.yaw.toFixed(1), pitch: +S.pitch.toFixed(1), dist: +S.dist.toFixed(3), pan: S.pan.toArray().map((v) => +v.toFixed(4)), aimed: w.aiming }));
+          else if (c === 'KeyF' || c === 'Space') this.fire();
+          else if (c === 'KeyL') { w.startReload(this.g.audio); this.run = true; }
+          else if (c === 'KeyI') S.inf = !S.inf;
+          else if (c === 'KeyK') { S.hold = !S.hold; this.grab(); }
+          else if (c === 'KeyT') this.run = !this.run;
+          else if (c.startsWith('Digit')) { [S.yaw, S.pitch] = this.presets[c.slice(5)]; S.pan.set(0, 0, 0); }
+          this.showHud(); e.preventDefault(); e.stopImmediatePropagation();
+        }, true);
+        window.addEventListener('keyup', (e) => { if (this.active && mine.has(e.code)) e.stopImmediatePropagation(); }, true);
+      }
+
+      enter() {
+        const g = this.g;
+        this.active = true;
+        this.run = false;
+        this.wasPlaying = g.isPlaying;
+        this.aimed = g.weapon.aiming;
+        this.overlays = [g.startOverlay, g.pauseOverlay, g.deathOverlay].filter((o) => !o.classList.contains('hidden'));
+        for (const o of this.overlays) o.classList.add('hidden');
+        g.audio.init(g.world.fluorescentPos);
+        g.audio.resume();
+        if (document.pointerLockElement) document.exitPointerLock(); // the handler keeps the pose while the dev view is up
+        g.keys.w = g.keys.a = g.keys.s = g.keys.d = g.keys.shift = false;
+        g.weapon.aiming = this.aimed;
+        this.pad.style.display = this.hud.style.display = 'block';
+        this.grab();
+        this.showHud();
+      }
+
+      exit() {
+        const g = this.g, w = g.weapon;
+        this.active = false;
+        this.pad.style.display = this.hud.style.display = 'none';
+        w.handR.mesh.material = this.mats.R; w.handL.mesh.material = this.mats.L;
+        for (const m of this.gunMeshes) m.visible = true;
+        for (const o of this.overlays) o.classList.remove('hidden');
+        // back into play: the pause screen stays up (and takes the click) if the lock is refused
+        if (this.wasPlaying) { g.pauseOverlay.classList.remove('hidden'); g.requestLock(); }
+      }
+
+      frozen() { return this.active && !this.run; }
+
+      fire() {
+        const g = this.g, w = g.weapon;
+        if (this.S.inf && w.ammo <= 0 && !w.reloading) w.ammo = w.magSize + 1;
+        this.run = true;
+        if (w.tryFire(g.audio, g.destruction, g.world, g.monster)) this.lastShot = performance.now();
+      }
+
+      grab() {
+        const gun = this.g.weapon.gunGroup;
+        gun.updateWorldMatrix(true, true);
+        this.fixT.copy(this.centre).applyMatrix4(gun.matrixWorld);
+        gun.getWorldQuaternion(this.fixQ);
+      }
+
+      showHud() {
+        const S = this.S, w = this.g.weapon;
+        this.hud.textContent =
+          `DEV VIEW   \` : 끄기 (게임으로 돌아가기)\n` +
+          `왼쪽 드래그: 회전   오른쪽 드래그: 이동   휠: 확대/축소\n` +
+          `C: 색칠 손 ${S.colour ? 'ON' : 'off'}   V: 게임 카메라 ${S.gameView ? 'ON' : 'off'}   G: 총 ${S.gun ? 'ON' : 'off'}   A: ${w.aiming ? '조준' : '낮은 자세'}\n` +
+          `1 앞  2 뒤  3 오른쪽  4 왼쪽  5 위  6 아래   R: 처음 시점   P: 시점 값 출력(콘솔)\n` +
+          `F/Space: 발사   L: 재장전   I: 무한 탄약 ${S.inf ? 'ON' : 'off'}   K: 카메라 ${S.hold ? '발사 때 멈춤' : '총에 붙음'}   탄약 ${w.ammo}\n` +
+          `T: 시간 ${this.run ? '흐름' : '멈춤'}   yaw ${S.yaw.toFixed(0)}  pitch ${S.pitch.toFixed(0)}  거리 ${(S.dist * 100).toFixed(1)}cm`;
+      }
+
+      // called instead of the game's final draw; returns false to let the game draw (inactive or game camera view)
+      draw() {
+        if (!this.active) return false;
+        const g = this.g, w = g.weapon, S = this.S, r = g.renderer, scene = g.scene;
+        w.handR.mesh.material = S.colour ? this.flat.R : this.mats.R;
+        w.handL.mesh.material = S.colour ? this.flat.L : this.mats.L;
+        for (const m of this.gunMeshes) m.visible = S.gun;
+        if (S.gameView) return false;
+        const gun = w.gunGroup;
+        gun.updateWorldMatrix(true, true);
+        // the camera follows the gun smoothly, and holds still for 1.5 s after a shot and during a reload
+        if (!S.hold) this.grab();
+        else if (this.run && performance.now() - this.lastShot > 1500 && !w.reloading) {
+          this.fixT.lerp(this.tmpT.copy(this.centre).applyMatrix4(gun.matrixWorld), 0.08);
+          gun.getWorldQuaternion(this.tmpQ); this.fixQ.slerp(this.tmpQ, 0.08);
+        }
+        const q = this.fixQ, tgt = this.tmpT.copy(this.fixT).add(S.pan);
+        const y = THREE.MathUtils.degToRad(S.yaw), p = THREE.MathUtils.degToRad(S.pitch);
+        const cam = this.cam;
+        cam.position.set(Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)).applyQuaternion(q).multiplyScalar(S.dist).add(tgt);
+        cam.up.set(0, 1, 0).applyQuaternion(q);
+        cam.lookAt(tgt);
+        cam.aspect = r.domElement.clientWidth / r.domElement.clientHeight;
+        cam.updateProjectionMatrix();
+        this.dir.position.copy(cam.position).add(_v1.set(0.3, 0.5, 0.2));
+        this.dir.target.position.copy(tgt); this.dir.target.updateMatrixWorld();
+        const bg = scene.background, fog = scene.fog;
+        scene.background = this.grey; scene.fog = null;
+        this.hemi.visible = this.dir.visible = true;
+        r.setRenderTarget(null);
+        r.render(scene, cam);
+        this.hemi.visible = this.dir.visible = false;
+        scene.background = bg; scene.fog = fog;
+        return true;
       }
     }
 
     window.onload = function () {
       try {
         window.__game = new BodycamHorrorGame();
+        if (new URLSearchParams(location.search).has('dev')) window.__game.dev = new DevView(window.__game);
         window.__game.__THREE = THREE; // for the test harness
         window.__game.__HAND_BOUNCE = HAND_BOUNCE;
         document.getElementById('start-action').textContent = 'CLICK TO INITIALIZE CAM-04';

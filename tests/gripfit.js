@@ -44,7 +44,7 @@ const gunSD = (x, y, u) => Math.min(Math.max(frame(x, y, u), -guardHole(x, y, u)
 const lens = { index: 0.019, middle: 0.020, ring: 0.019, pinky: 0.017, thumb: 0.023 };
 const radii0 = { index: [8.4, 7.6, 6.8], middle: [8.7, 7.9, 7.0], ring: [8.2, 7.4, 6.6], pinky: [7.4, 6.8, 6.1], thumb: [13.7, 9.1, 8.0] };
 // the hands may be scaled up (viewmodel): finger radii scale with them
-const radii = Object.fromEntries(Object.entries(radii0).map(([k, a]) => [k, a.map((x) => x * w.handRootR.scale.x)]));
+const radii = Object.fromEntries(Object.entries(radii0).map(([k, a]) => [k, a.map((x) => x * w.handR.mesh.parent.scale.y)]));
 const names = ['index', 'middle', 'ring', 'pinky', 'thumb'];
 const v = new T.Vector3();
 const loc = (obj, x, y, z) => { v.set(x, y, z).applyMatrix4(obj.matrixWorld).applyMatrix4(inv); return [v.x * 1000, v.y * 1000, -v.z * 1000]; };
@@ -108,16 +108,16 @@ if (g.__fingerT) for (const k of ['R', 'L']) for (const [fn, arr] of Object.entr
 // Arms: shoulders beside and a little above the chest camera, elbows down and out (camera space, metres).
 // The wrist stays straight: the hand points along the forearm, so the forearms come in from the lower corners.
 const ARMS = {
-  R: { shoulder: [0.2, -0.22, 0.25], pole: [0.7, -0.7, 0.0] },
-  L: { shoulder: [-0.2, -0.22, 0.25], pole: [-0.7, -0.7, 0.0] },
+  R: { shoulder: [0.21, -0.21, 0.265], pole: [0.7, -0.7, 0.0] },
+  L: { shoulder: [-0.21, -0.21, 0.265], pole: [-0.7, -0.7, 0.0] },
 };
 if (g.__arms) Object.assign(ARMS, g.__arms);
 const UPPER = 0.29, FORE = 0.27;
 // Evaluate in the aimed pose
 {
   const cam = g.camera;
-  // matches the aimed offsets in WeaponSystem.update (AIM_RAISE 0.110, AIM_PULL -0.084, pitch +0.01)
-  w.pivot.position.set(w.basePos.x, w.basePos.y - 0.012 + 0.110, w.basePos.z + 0.005 - 0.084);
+  // matches the aimed offsets in WeaponSystem.update (AIM_RAISE 0.110, AIM_PULL -0.060, pitch +0.01)
+  w.pivot.position.set(w.basePos.x, w.basePos.y - 0.012 + 0.110, w.basePos.z + 0.005 - 0.060);
   w.pivot.rotation.set(0.01, 0, 0);
   cam.updateMatrixWorld(true);
   gun.updateWorldMatrix(true, true);
@@ -161,7 +161,7 @@ function fit(side) {
   const other = side === 'L' ? capsulesOf(w.handR) : [];
   if (side === 'L') {
     const rb = w.handR.mesh.skeleton.bones[0];
-    for (const x of [-0.022, 0, 0.022]) for (const z of [-0.07, -0.045, -0.02]) { const c = loc(rb, x, 0, z); other.push([c, c, 10.5 * w.handRootR.scale.x]); }
+    for (const x of [-0.022, 0, 0.022]) for (const z of [-0.07, -0.045, -0.02]) { const c = loc(rb, x, 0, z); other.push([c, c, 10.5 * w.handR.mesh.parent.scale.y]); }
   }
   const A = ARMS[side];
   const wv = new T.Vector3(), hv = new T.Vector3();
