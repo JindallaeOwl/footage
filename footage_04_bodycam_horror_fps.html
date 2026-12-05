@@ -3511,6 +3511,13 @@
       return (get(keys, i + 1, arg) - get(keys, i - 1, arg)) / (keys[i + 1].t - keys[i - 1].t);
     };
     const getGunPose = (keys, i, c) => keys[i].gun[c];
+    // Catmull-Rom through evenly spaced samples (a traced path); holds the ends
+    const trackValue = (tr, t, c) => {
+      const P = tr.poses, n = P.length, u = Math.max(0, Math.min(n - 1, t / tr.dt)), i = Math.min(n - 2, Math.floor(u)), s = u - i;
+      const p0 = P[Math.max(0, i - 1)][c], p1 = P[i][c], p2 = P[i + 1][c], p3 = P[Math.min(n - 1, i + 2)][c];
+      return p1 + 0.5 * s * (p2 - p0 + s * (2 * p0 - 5 * p1 + 4 * p2 - p3 + s * (3 * (p1 - p2) + p3 - p0)));
+    };
+    const TRACK_LEAD = 0.05; // the pose spring lags ~0.05 s, so read the traced path that far ahead
     const AXES = ['x', 'y', 'z'];
 
     const FLASH_TIME = 0.034; // muzzle flash: two frames of warm light, no visible flame (as in the reference)
@@ -4655,6 +4662,10 @@ float gloveHeight() {
         this.camera.worldToLocal(W);
         const k = this.aimPose || 0;
         const S = arm.shoulder.lerpVectors(arm.shoulders[0], arm.shoulders[1], k), a = arm.upperLen, b = arm.foreLen + arm.cuffLen;
+        // Reaching past full extension (the overhand slide rack goes ~9 cm further): the shoulder rolls forward with the
+        // hand, up to 12 cm, instead of the sleeve stopping short and leaving the glove cuff as an open tube
+        const reach = _v2.subVectors(W, S), over = reach.length() - (a + b - 0.002);
+        if (over > 0) S.addScaledVector(reach.normalize(), Math.min(over, 0.12));
         arm.pole.lerpVectors(arm.poles[0], arm.poles[1], k).normalize();
         const dir = _v2.subVectors(W, S);
         const len = THREE.MathUtils.clamp(dir.length(), Math.abs(a - b) + 0.001, a + b - 0.001);
@@ -4711,65 +4722,122 @@ float gloveHeight() {
       // `ease` shapes the motion INTO that key: hands leave fast and settle softly.
       buildReloadTimelines() {
         const N = [0, 0, 0, 0, 0, 0];
+        // Empty reload gun path traced from the reference (27.28-28.83 s, every 1/15 s): the slide nose position and
+        // the slide's angle on screen were measured in each frame and the pose solved to match them (depth held near
+        // the keyed poses). First and last samples blend from and back to our own low ready.
+        const EMPTY_TRACK = [
+          [0, 0, 0, 0, 0, 0],
+          [0.056, 0.037, 0.007, 0.18, -0.091, -0.318],
+          [0.09, 0.048, 0.027, 0.172, -0.038, -0.378],
+          [0.122, 0.061, 0.042, 0.168, -0.014, -0.432],
+          [0.147, 0.064, 0.05, 0.251, 0.02, -0.49],
+          [0.158, 0.065, 0.051, 0.356, 0.055, -0.508],
+          [0.158, 0.071, 0.051, 0.389, 0.06, -0.492],
+          [0.152, 0.07, 0.051, 0.391, 0.068, -0.479],
+          [0.144, 0.064, 0.053, 0.396, 0.088, -0.475],
+          [0.138, 0.061, 0.054, 0.373, 0.097, -0.466],
+          [0.134, 0.063, 0.054, 0.319, 0.103, -0.453],
+          [0.132, 0.058, 0.052, 0.286, 0.108, -0.467],
+          [0.131, 0.049, 0.051, 0.284, 0.11, -0.504],
+          [0.13, 0.043, 0.05, 0.263, 0.109, -0.527],
+          [0.128, 0.04, 0.049, 0.242, 0.12, -0.532],
+          [0.13, 0.041, 0.049, 0.24, 0.087, -0.54],
+          [0.132, 0.048, 0.047, 0.228, -0.032, -0.547],
+          [0.118, 0.055, 0.038, 0.166, -0.157, -0.521],
+          [0.096, 0.061, 0.023, 0.095, -0.25, -0.478],
+          [0.08, 0.066, 0.01, 0.025, -0.321, -0.434],
+          [0.06, 0.055, 0.003, -0.049, -0.299, -0.342],
+          [0.032, 0.025, 0, -0.064, -0.169, -0.201],
+          [0.008, 0.003, 0, -0.033, -0.038, -0.063],
+          [0, 0, 0, 0, 0, 0]
+        ];
+        // Tactical: the same path until the magazine is home, then straight back to the ready (nothing to release)
+        const TACT_TRACK = [...EMPTY_TRACK.slice(0, 12), ...[0.6, 0.3, 0.1, 0].map((k) => EMPTY_TRACK[12].map((v) => v * k))];
         // The gun comes up toward the lens and rolls so the magwell is in view
         // Gun and support hand follow Hermite splines through these keys (velocity carries through a key);
         // `stop` keys are contact moments passed at rest. The gun pose then runs through a spring for follow-through.
-        const TILT = [0.025, 0.095, 0.075, 0.50, 0.14, -0.55];
-        const DROP = [0.030, 0.088, 0.072, 0.47, 0.17, -0.62];  // a touch lower while the hand is away
-        const MEET = [0.018, 0.100, 0.078, 0.54, 0.10, -0.50];  // turns the magwell toward the incoming magazine
-        const SEAT = [0.020, 0.106, 0.074, 0.52, 0.12, -0.52];  // pressed down into the slap
+        // Reference (60 fps, empty reload 27.28-28.5 s): the gun goes down to the lower right of the frame (centre at
+        // ~78% across, ~67% down, ~1.3x nearer than the low ready) and stays there while the magazine goes in from
+        // below; it is never lifted to the middle of the view. Offsets below are camera space (m) from the low ready.
+        const TILT = [0.095, -0.015, 0.050, 0.60, 0.14, -0.55];
+        const DROP = [0.100, -0.022, 0.047, 0.57, 0.17, -0.62];  // a touch lower while the hand is away
+        const MEET = [0.088, -0.010, 0.053, 0.64, 0.10, -0.50];  // turns the magwell toward the incoming magazine
+        const SEAT = [0.090, -0.004, 0.049, 0.62, 0.12, -0.52];  // pressed down into the slap
         const HALF = [0.012, 0.048, 0.038, 0.25, 0.07, -0.26];
-        const START = [0.006, 0.02, 0.016, 0.10, 0.03, -0.10];  // first lift, before the support hand lets go
+        const START = [0.040, 0.012, 0.030, 0.10, 0.03, -0.10];  // first lift, before the support hand lets go
         const LOW = [0.004, 0.014, 0.010, 0.07, 0.02, -0.07];   // nearly back down when the support hand regrips
-        const RACK = [0.02, 0.0, -0.05, 0.12, 0.14, -0.30];     // held out and low, so the forearm stays off the lens
         const seat =(d, tx = 0, tz = 0, x = 0) => ({ d, tilt: [tx, tz], x });
         const prefix = [
           { t: 0.00, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0, stop: true },
           // The support hand peels off down and out before the gun rolls up toward the lens (otherwise the wrist
           // and sleeve end point straight at the camera)
-          { t: 0.09, gun: START, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0.5, rThumb: 0.3 },
-          { t: 0.18, gun: TILT, L: { cam: [-0.12, -0.30, -0.28], rot: [0.35, 0, 0.25] }, fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 1, ease: 'out' },
-          { t: 0.26, gun: TILT, L: { cam: [-0.15, -0.36, -0.26], rot: [0.5, 0, 0.4] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0, ease: 'in' },
-          { t: 0.50, gun: DROP, L: { cam: [-0.24, -0.52, -0.12], rot: [0.9, 0.2, 0.6] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0 },
-          { t: 0.60, gun: DROP, L: { cam: [-0.23, -0.50, -0.14], rot: [0.9, 0.2, 0.6] }, fl: 'holdMag', mag: 'hand', rIdx: 1, rThumb: 0 },
-          { t: 0.92, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.105, 0.30, 0.12), rIdx: 1, rThumb: 0, ease: 'out' },
-          { t: 1.06, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.050, 0.07, 0.03), rIdx: 1, rThumb: 0 },
-          { t: 1.13, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.056, 0.12, 0.0, 0.002), rIdx: 1, rThumb: 0, stop: true }, // catches the magwell edge
-          { t: 1.24, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.035), rIdx: 1, rThumb: 0 },
-          { t: 1.32, gun: SEAT, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0.003), rIdx: 1, rThumb: 0, ease: 'in' },
-          { t: 1.40, gun: SEAT, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'out', stop: true }
+          { t: 0.05, gun: START, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0.5, rThumb: 0.3 },
+          { t: 0.10, gun: TILT, L: { cam: [-0.12, -0.30, -0.28], rot: [0.35, 0, 0.25] }, fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 1, ease: 'out' },
+          { t: 0.14, gun: TILT, L: { cam: [-0.15, -0.36, -0.26], rot: [0.5, 0, 0.4] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0, ease: 'in' },
+          { t: 0.26, gun: DROP, L: { cam: [-0.24, -0.52, -0.12], rot: [0.9, 0.2, 0.6] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0 },
+          { t: 0.32, gun: DROP, L: { cam: [-0.23, -0.50, -0.14], rot: [0.9, 0.2, 0.6] }, fl: 'holdMag', mag: 'hand', rIdx: 1, rThumb: 0 },
+          { t: 0.48, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.105, 0.30, 0.12), rIdx: 1, rThumb: 0, ease: 'out' },
+          { t: 0.56, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.050, 0.07, 0.03), rIdx: 1, rThumb: 0 },
+          { t: 0.60, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.056, 0.12, 0.0, 0.002), rIdx: 1, rThumb: 0, stop: true }, // catches the magwell edge
+          { t: 0.65, gun: MEET, L: 'mag', fl: 'holdMag', mag: seat(-0.035), rIdx: 1, rThumb: 0 },
+          { t: 0.70, gun: SEAT, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0.003), rIdx: 1, rThumb: 0, ease: 'in' },
+          { t: 0.74, gun: SEAT, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'out', stop: true }
         ];
         const tactical = [
           ...prefix,
-          { t: 1.72, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'snap' },
-          { t: 1.95, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
+          { t: 0.92, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'snap' },
+          { t: 1.10, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
         ];
+        // Empty: after the slap the support hand comes up the LEFT side of the gun and its thumb presses the slide stop
+        // (reference, 60 fps: whole empty reload ~1.2 s; thumb on the stop ~0.25 s after the magazine seats, slide home
+        // ~0.03 s later, hand back on the grip ~0.15 s after that). The gun keeps the canted seating pose; the hand never goes over the slide.
+        // Empty: the traced path runs until just after the slap, then the gun turns its top toward the support hand,
+        // which takes the back of the slide overhand (palm on top, fingers down the far flank), pulls it to the rear
+        // while the gun hand pushes forward, and lets go: the recoil spring runs the slide home. The reference has no
+        // visible slide release (its slide just closes, an animation shortcut), so this follows the real technique.
+        const T13 = EMPTY_TRACK[13];                               // traced pose at 0.867 s, where the keys take over
+        const RACK = [0.05, 0.05, -0.08, 0.26, 0.20, 0.10];      // out in front and low (forearm stays off the lens), top toward the left hand
+        const RACK_PUSH = [0.05, 0.048, -0.10, 0.27, 0.20, 0.10]; // gun hand pushes forward against the pull
         const empty = [
           ...prefix.map((k) => ({ ...k, slide: 0.036 })),
-          // Swings out round the left of the gun and comes over the top, instead of cutting through the frame
-          { t: 1.49, gun: RACK, L: 'slide', off: [-0.06, -0.025, -0.02], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
-          { t: 1.58, gun: RACK, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out', stop: true },
-          { t: 1.74, gun: RACK, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.045, stop: true },
-          { t: 2.04, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'snap' }, // straight back to the grip
-          { t: 2.30, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
+          // magazine pushed in, then the palm drops a few centimetres and slaps the baseplate home
+          { t: 0.79, gun: T13, L: 'mag', sock: 'push', off: [0, -0.035, 0.012], fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
+          { t: 0.84, gun: T13, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'in', stop: true },
+          { t: 0.87, gun: T13, L: 'mag', sock: 'push', stop: true, fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
+          { t: 0.927, gun: T13, L: 'slide', off: [-0.06, -0.15, -0.02], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
+          { t: 1.05, gun: RACK, L: 'slide', off: [-0.035, 0.03, -0.005], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
+          { t: 1.09, gun: RACK, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, stop: true },
+          { t: 1.18, gun: RACK_PUSH, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: SLIDE_TRAVEL, stop: true },
+          // lets go: the hand keeps going back a little as the slide snaps home under it
+          { t: 1.2, gun: RACK_PUSH, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.012, 0.012, 0.02], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0 },
+          { t: 1.31, gun: RACK, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.06, -0.05, 0.06], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0 },
+          { t: 1.43, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0 },
+          { t: 1.58, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
         ];
         this.reloadTimelines = {
-          tactical: { keys: tactical, end: 2.0, events: [[0.16, 'press'], [0.22, 'drop'], [1.12, 'catch'], [1.31, 'in']] },
-          empty: { keys: empty, end: 2.35, events: [[0.16, 'press'], [0.22, 'drop'], [1.12, 'catch'], [1.31, 'in'], [1.58, 'grab'], [1.75, 'release']] }
+          tactical: { keys: tactical, end: 1.14, track: { dt: 1 / 15, poses: TACT_TRACK }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in']] },
+          empty: { keys: empty, end: 1.61, track: { dt: 1 / 15, poses: EMPTY_TRACK, until: 0.867 }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in'], [0.84, 'tap'], [1.09, 'grab'], [1.19, 'release']] }
         };
         this.fingerPoses = {
           relaxed: { index: [-0.55, -0.8, -0.45], middle: [-0.65, -0.9, -0.5], ring: [-0.7, -0.95, -0.5], pinky: [-0.75, -1.0, -0.5], thumb: [-0.05, -0.2, -0.15, 0, 0.35] },
           holdMag: { index: [-0.1, -0.15, -0.1, 0.32], middle: [-1.0, -1.5, -0.8], ring: [-1.05, -1.5, -0.8], pinky: [-1.1, -1.45, -0.8], thumb: [-0.3, -0.25, -0.2, 0, 0.6] },
           slap: { index: [-0.55, -0.8, -0.45], middle: [-0.6, -0.85, -0.45], ring: [-0.65, -0.85, -0.45], pinky: [-0.7, -0.9, -0.45], thumb: [-0.15, -0.15, -0.1, 0, 0.4] },
-          slide: { index: [-0.7, -1.1, -0.6], middle: [-0.8, -1.2, -0.6], ring: [-0.85, -1.2, -0.6], pinky: [-0.9, -1.2, -0.6], thumb: [-0.2, -0.3, -0.3, 0, 0.5] }
+          slide: { index: [-0.7, -1.1, -0.6], middle: [-0.8, -1.2, -0.6], ring: [-0.85, -1.2, -0.6], pinky: [-0.9, -1.2, -0.6], thumb: [-0.2, -0.3, -0.3, 0, 0.5] },
+          // fingers loose and up along the left of the slide, thumb straight out onto the slide stop
+          stop: { index: [-1.2, -1.4, -0.8], middle: [-1.3, -1.5, -0.8], ring: [-1.35, -1.5, -0.8], pinky: [-1.4, -1.5, -0.8], thumb: [0.2, 0.1, 0.0, 0, 0.1] }
         };
         this.rightIndexOff = [-0.3, -0.1, -0.05, -0.2];
         this.rightThumbPress = [-0.42, 0.64, 0.2, -0.16, -0.57];
         // Added to the grip thumb while the reload runs (none: the grip thumb already lies along the frame)
         this.rightThumbReload = [0, 0, 0, 0, 0];
         // Overhand grab on the back of the slide: palm on top, fingers over the right flank, thumb on the left
-        this.slideGripPos = new THREE.Vector3(-0.072, 0.031, 0.012);
-        this.slideGripQuat = handQuaternion(new THREE.Quaternion(), [0, 0, -1], [0, 1, 0], true);
+        this.slideGripPos = new THREE.Vector3(-0.072, 0.027, 0.012);
+        this.slideGripQuat = handQuaternion(new THREE.Quaternion(), [-0.505, -0.117, -0.855], [0.163, 0.96, -0.227], true); // fingers to the right and forward, in line with the forearm
+        // Thumb on the slide stop: hand on the left of the frame, palm toward the gun, fingers up, thumb forward
+        // (back of the hand toward the lens as in the reference; the thumb tip lands on the stop's tab, gun-space mm
+        // [-13.5, -4, -24])
+        this.stopGripPos = new THREE.Vector3(-0.0851, -0.1206, 0.0223);
+        this.stopGripQuat = handQuaternion(new THREE.Quaternion(), [-0.911, -0.31, -0.272], [-0.393, 0.454, 0.799], true);
         this._rl = {
           fingersL: {}, fingersR: {},
           gunInv: new THREE.Matrix4(), l0Inv: new THREE.Matrix4(),
@@ -4793,9 +4861,22 @@ float gloveHeight() {
         const r = this._rl.inner, gun = this.gunGroup.matrixWorld;
         const L = key.L;
         if (L === 'grip') return out.multiplyMatrices(gun, this.handRootL.matrix);
-        if (L === 'mag') return out.multiplyMatrices(this.reloadMagTarget(key, r.m2), this.magSocketInv[key.sock || 'hold']);
+        if (L === 'mag') {
+          out.multiplyMatrices(this.reloadMagTarget(key, r.m2), this.magSocketInv[key.sock || 'hold']);
+          if (key.off) { // gun-space offset (the palm drawn back before the slap)
+            r.v.fromArray(key.off).transformDirection(gun).multiplyScalar(Math.hypot(key.off[0], key.off[1], key.off[2]));
+            out.elements[12] += r.v.x; out.elements[13] += r.v.y; out.elements[14] += r.v.z;
+          }
+          return out;
+        }
+        if (L === 'stop') {
+          r.v.copy(this.stopGripPos);
+          if (key.off) r.v.x += key.off[0], r.v.y += key.off[1], r.v.z += key.off[2];
+          r.m.compose(r.v, this.stopGripQuat, r.s.set(1, 1, 1));
+          return out.multiplyMatrices(gun, r.m);
+        }
         if (L === 'slide') {
-          r.v.copy(this.slideGripPos).setZ(this.slideGripPos.z + slideNow);
+          r.v.copy(this.slideGripPos).setZ(this.slideGripPos.z + (key.slideAt != null ? key.slideAt : slideNow));
           if (key.off) r.v.x += key.off[0], r.v.y += key.off[1], r.v.z += key.off[2];
           r.m.compose(r.v, this.slideGripQuat, r.s.set(1, 1, 1));
           return out.multiplyMatrices(gun, r.m);
@@ -4855,6 +4936,11 @@ float gloveHeight() {
           I.y.v += 0.32; // the slap drives the whole gun up
           I.p.v += 2.2;
           I.r.v += 0.8;
+        } else if (name === 'tap') {
+          audio.playReloadStage('in'); // palm slap on the baseplate
+          I.y.v += 0.26;
+          I.p.v += 1.8;
+          I.r.v += 0.5;
         } else if (name === 'grab') {
           audio.playReloadStage('grab'); // the support hand closes on the locked-back slide
         } else if (name === 'release') {
@@ -5215,7 +5301,11 @@ float gloveHeight() {
         // The gun pose follows a spline through the keys, then a spring, so it carries through and settles.
         const seg = this.reloading ? this.updateReload(dt, audio) : null;
         const gp = _reloadGun;
-        for (let i = 0; i < 6; i++) gp[i] = this.reloadSpring[i].step(dt, seg ? this.segValue(seg, getGunPose, i) : 0);
+        const track = seg && this.reloadTimelines[this.reloadType].track;
+        for (let i = 0; i < 6; i++) {
+          const target = !seg ? 0 : track && !(this.reloadTimer >= track.until) ? trackValue(track, this.reloadTimer + TRACK_LEAD, i) : this.segValue(seg, getGunPose, i);
+          gp[i] = this.reloadSpring[i].step(dt, target);
+        }
 
         // Slide: held by the reload, locked back on an empty magazine, otherwise springs home fast
         const sa = seg ? seg.a.slide : undefined, sb = seg ? seg.b.slide : undefined;

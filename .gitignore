@@ -3,3 +3,6 @@ tests/*.png
 tests/*.webm
 tests/grip/compare_*.png
 tests/grip/aimpos.png
+tests/reload/arial.ttf
+tests/reload/out/
+tests/reload/*.png
