@@ -4345,8 +4345,8 @@ float gloveHeight() {
         // ---- Slide: boxy, deep top chamfer, angled nose; flanks carry the serration map; open ejection port ----
         this.slide = new THREE.Group();
         const slideOutline = [
-          [-0.026, 0.0], [0.150, 0.0], [0.1605, 0.0105, 0.002], [0.1605, 0.0245, 0.0015], [0.1565, 0.029],
-          [0.050, 0.029], [0.050, 0.012], [0.011, 0.012], [0.011, 0.029], [-0.023, 0.029], [-0.026, 0.0255]
+          [-0.026, 0.0], [0.150, 0.0], [0.1605, 0.0105, 0.002], [0.1605, 0.0215, 0.0015], [0.1565, 0.026],
+          [0.050, 0.026], [0.050, 0.012], [0.011, 0.012], [0.011, 0.026], [-0.023, 0.026], [-0.026, 0.0225]
         ];
         const slideBody = extrudeProfile(slideOutline, 0.0255, 0.0027, [], 3);
         const suv = slideBody.attributes.uv;
@@ -4357,20 +4357,20 @@ float gloveHeight() {
         }
         const slideGeos = [tint(slideBody, SLIDE)];
         const sx = (g, hex) => slideGeos.push(tint(flatUV(g), hex));
-        sx(place(extrudeProfile([[0.010, 0.0115], [0.051, 0.0115], [0.051, 0.0305], [0.010, 0.0305]], 0.0034, 0.0004), -0.0109, 0, 0), SLIDE); // port's left wall
-        for (const s of [-1, 1]) sx(place(new RoundedBoxGeometry(0.0078, 0.0048, 0.008, 1, 0.0012), s * 0.0056, 0.0314, 0.014), STEEL_DARK); // rear sight, U notch between
-        sx(place(new RoundedBoxGeometry(0.0032, 0.0048, 0.006, 1, 0.0009), 0, 0.0314, -0.150), STEEL_DARK); // front sight
-        for (const s of [-1, 1]) sx(cylinderZ(0.0010, 0.0006, s * 0.0047, 0.0318, 0.0181, 8), DOT);
-        sx(cylinderZ(0.0010, 0.0006, 0, 0.0321, -0.1469, 8), DOT);
-        sx(place(new RoundedBoxGeometry(0.0125, 0.0175, 0.0012, 1, 0.0005), 0, 0.0125, 0.0285), STEEL_DARK); // rear cover plate
-        sx(place(new THREE.BoxGeometry(0.0012, 0.0034, 0.015), 0.0128, 0.0205, -0.003), STEEL_LIGHT); // extractor
+        sx(place(extrudeProfile([[0.010, 0.0115], [0.051, 0.0115], [0.051, 0.0275], [0.010, 0.0275]], 0.0034, 0.0004), -0.0109, 0, 0), SLIDE); // port's left wall
+        for (const s of [-1, 1]) sx(place(new RoundedBoxGeometry(0.0078, 0.0048, 0.008, 1, 0.0012), s * 0.0056, 0.0284, 0.014), STEEL_DARK); // rear sight, U notch between
+        sx(place(new RoundedBoxGeometry(0.0032, 0.0048, 0.006, 1, 0.0009), 0, 0.0284, -0.150), STEEL_DARK); // front sight
+        for (const s of [-1, 1]) sx(cylinderZ(0.0010, 0.0006, s * 0.0047, 0.0288, 0.0181, 8), DOT);
+        sx(cylinderZ(0.0010, 0.0006, 0, 0.0291, -0.1469, 8), DOT);
+        sx(place(new RoundedBoxGeometry(0.0125, 0.0160, 0.0012, 1, 0.0005), 0, 0.0115, 0.0285), STEEL_DARK); // rear cover plate
+        sx(place(new THREE.BoxGeometry(0.0012, 0.0034, 0.015), 0.0128, 0.0190, -0.003), STEEL_LIGHT); // extractor
         meshOf(this.slide, slideGeos, slideMat);
         this.gunGroup.add(this.slide);
 
         // ---- Barrel: hood shows in the port, the tube shows when the slide runs back ----
         this.barrel = new THREE.Group();
         meshOf(this.barrel, [
-          tint(place(new RoundedBoxGeometry(0.0155, 0.017, 0.040, 2, 0.0015), 0, 0.0195, -0.0305), STEEL_LIGHT),
+          tint(place(new RoundedBoxGeometry(0.0155, 0.014, 0.040, 2, 0.0015), 0, 0.019, -0.0305), STEEL_LIGHT),
           tint(cylinderZ(0.0066, 0.114, 0, 0.012, -0.107, 16), STEEL),
           tint(cylinderZ(0.0044, 0.0012, 0, 0.012, -0.1646, 12), BLACK),
           tint(cylinderZ(0.0047, 0.0008, 0, 0.012, -0.0102, 12), BRASS)
@@ -4410,7 +4410,7 @@ float gloveHeight() {
         this.gunGroup.add(this.muzzleAnchor);
 
         this.ejectAnchor = new THREE.Object3D();
-        this.ejectAnchor.position.set(0.014, 0.024, -0.031);
+        this.ejectAnchor.position.set(0.014, 0.0215, -0.031);
         this.gunGroup.add(this.ejectAnchor);
 
         this.flashlightAnchor = new THREE.Object3D();
@@ -4767,7 +4767,7 @@ float gloveHeight() {
         // Added to the grip thumb while the reload runs (none: the grip thumb already lies along the frame)
         this.rightThumbReload = [0, 0, 0, 0, 0];
         // Overhand grab on the back of the slide: palm on top, fingers over the right flank, thumb on the left
-        this.slideGripPos = new THREE.Vector3(-0.072, 0.034, 0.012);
+        this.slideGripPos = new THREE.Vector3(-0.072, 0.031, 0.012);
         this.slideGripQuat = handQuaternion(new THREE.Quaternion(), [0, 0, -1], [0, 1, 0], true);
         this._rl = {
           fingersL: {}, fingersR: {},
