@@ -4629,6 +4629,9 @@ float gloveHeight() {
         poseHand(this.handL, g.fingersL);
       }
 
+      // Support-hand finger pose (test tools fit reload contacts through this)
+      poseSupportFingers(pose) { poseHand(this.handL, pose); }
+
       // Sleeve pair from a fixed shoulder (camera space) to the glove cuff, solved each frame with two-bone IK.
       // The glove's wrist bone is aimed at the elbow, so the cuff and sleeve line up with the forearm.
       makeArm(mat, glove, shoulder, pole, seed) {
@@ -4796,8 +4799,10 @@ float gloveHeight() {
         // while the gun hand pushes forward, and lets go: the recoil spring runs the slide home. The reference has no
         // visible slide release (its slide just closes, an animation shortcut), so this follows the real technique.
         const T13 = EMPTY_TRACK[13];                               // traced pose at 0.867 s, where the keys take over
-        const RACK = [0.05, 0.05, -0.08, 0.26, 0.20, 0.10];      // out in front and low (forearm stays off the lens), top toward the left hand
-        const RACK_PUSH = [0.05, 0.048, -0.10, 0.27, 0.20, 0.10]; // gun hand pushes forward against the pull
+        // Out in front and low (forearm stays off the lens), canted so the slide's left flank faces up toward the support
+        // hand: the hook grip then needs a 52 degree wrist bend instead of 63 (gun roll -0.3; +0.5 makes it 75) (tests/reload/slidefit.mjs, mode hook)
+        const RACK = [0.05, 0.05, -0.08, 0.26, 0.20, -0.30];
+        const RACK_PUSH = [0.05, 0.048, -0.10, 0.27, 0.20, -0.30]; // gun hand pushes forward against the pull
         const empty = [
           ...prefix.map((k) => ({ ...k, slide: 0.036 })),
           // magazine pushed in, then the palm drops a few centimetres and slaps the baseplate home
@@ -4806,7 +4811,7 @@ float gloveHeight() {
           { t: 0.87, gun: T13, L: 'mag', sock: 'push', stop: true, fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
           { t: 0.927, gun: T13, L: 'slide', off: [-0.06, -0.15, -0.02], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
           { t: 1.05, gun: RACK, L: 'slide', off: [-0.035, 0.03, -0.005], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
-          { t: 1.09, gun: RACK, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, stop: true },
+          { t: 1.09, gun: RACK, L: 'slide', fl: 'slide', stagger: [0, 0.12, 0.24, 0.36, 0.2], mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, stop: true },
           { t: 1.18, gun: RACK_PUSH, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: SLIDE_TRAVEL, stop: true },
           // lets go: the hand keeps going back a little as the slide snaps home under it
           { t: 1.2, gun: RACK_PUSH, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.012, 0.012, 0.02], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0 },
@@ -4822,7 +4827,10 @@ float gloveHeight() {
           relaxed: { index: [-0.55, -0.8, -0.45], middle: [-0.65, -0.9, -0.5], ring: [-0.7, -0.95, -0.5], pinky: [-0.75, -1.0, -0.5], thumb: [-0.05, -0.2, -0.15, 0, 0.35] },
           holdMag: { index: [-0.1, -0.15, -0.1, 0.32], middle: [-1.0, -1.5, -0.8], ring: [-1.05, -1.5, -0.8], pinky: [-1.1, -1.45, -0.8], thumb: [-0.3, -0.25, -0.2, 0, 0.6] },
           slap: { index: [-0.55, -0.8, -0.45], middle: [-0.6, -0.85, -0.45], ring: [-0.65, -0.85, -0.45], pinky: [-0.7, -0.9, -0.45], thumb: [-0.15, -0.15, -0.1, 0, 0.4] },
-          slide: { index: [-0.7, -1.1, -0.6], middle: [-0.8, -1.2, -0.6], ring: [-0.85, -1.2, -0.6], pinky: [-0.9, -1.2, -0.6], thumb: [-0.2, -0.3, -0.3, 0, 0.5] },
+          // hook grip on the slide, each finger curled until its glove surface touches (tests/reload/slidefit.mjs, mode
+          // hook, real glove surfaces): middle segments on the right flank -0.5..2.8 mm, tips -0.3..1.2 mm, thumb on
+          // the firing thumb, palm heel resting on the firing thumb (16 mm off the slide's left flank)
+          slide: { index: [-0.65, -1, -0.65, 0], middle: [-0.48, -1.47, -0.29, 0], ring: [-0.45, -1.37, -0.89, 0], pinky: [-0.35, -0.45, -0.54, 0], thumb: [-0.8, 0.2, -0.58, 0, 0.3] },
           // fingers loose and up along the left of the slide, thumb straight out onto the slide stop
           stop: { index: [-1.2, -1.4, -0.8], middle: [-1.3, -1.5, -0.8], ring: [-1.35, -1.5, -0.8], pinky: [-1.4, -1.5, -0.8], thumb: [0.2, 0.1, 0.0, 0, 0.1] }
         };
@@ -4830,9 +4838,10 @@ float gloveHeight() {
         this.rightThumbPress = [-0.42, 0.64, 0.2, -0.16, -0.57];
         // Added to the grip thumb while the reload runs (none: the grip thumb already lies along the frame)
         this.rightThumbReload = [0, 0, 0, 0, 0];
-        // Overhand grab on the back of the slide: palm on top, fingers over the right flank, thumb on the left
-        this.slideGripPos = new THREE.Vector3(-0.072, 0.027, 0.012);
-        this.slideGripQuat = handQuaternion(new THREE.Quaternion(), [-0.505, -0.117, -0.855], [0.163, 0.96, -0.227], true); // fingers to the right and forward, in line with the forearm
+        // Overhand hook on the back of the slide: palm heel on the firing thumb at the left, first finger segments across the
+        // top, middle segments down the right flank (slide at rest; the grab adds the slide offset)
+        this.slideGripPos = new THREE.Vector3(-0.1126, -0.0464, -0.0024);
+        this.slideGripQuat = new THREE.Quaternion(0.2658, -0.6552, 0.2658, 0.6552);
         // Thumb on the slide stop: hand on the left of the frame, palm toward the gun, fingers up, thumb forward
         // (back of the hand toward the lens as in the reference; the thumb tip lands on the stop's tab, gun-space mm
         // [-13.5, -4, -24])
@@ -5083,7 +5092,17 @@ float gloveHeight() {
         r.m.premultiply(r.gunInv).multiply(r.l0Inv);
         r.m.decompose(this.leftHand.position, this.leftHand.quaternion, r.s);
         this.leftHand.updateMatrixWorld(true);
-        poseHand(this.handL, lerpPose(r.fingersL, poseOf(a.fl), poseOf(b.fl), e));
+        if (b.stagger && a.fl !== b.fl) {
+          // fingers close one after another (contact order): finger i starts stagger[i] into the segment
+          const pa = poseOf(a.fl), pb = poseOf(b.fl), o = r.fingersL;
+          ['index', 'middle', 'ring', 'pinky', 'thumb'].forEach((n, i) => {
+            const d = b.stagger[i], wi = RELOAD_EASE.inout(THREE.MathUtils.clamp((seg.s - d) / (1 - d), 0, 1));
+            const A = pa[n], B = pb[n], out = o[n] || (o[n] = []);
+            for (let j = 0; j < 5; j++) out[j] = (A[j] || 0) + ((B[j] || 0) - (A[j] || 0)) * wi;
+          });
+          o.cup = 0;
+          poseHand(this.handL, o);
+        } else poseHand(this.handL, lerpPose(r.fingersL, poseOf(a.fl), poseOf(b.fl), e));
 
         // Magazine: rides in the support hand whenever the hand holds it, otherwise sits in the magwell
         if (a.mag === 'hidden' || b.mag === 'hidden') {
