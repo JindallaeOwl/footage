@@ -8,7 +8,7 @@
 //   views.png          one pose as glove / wireframe / X-ray from three directions
 //   gizmo.png          a real mouse drag on the gizmo ring of one joint: before / after, and the pose value it wrote
 // plan.json (optional): { "poses": ["펴기", ...], "moves": [["펴기", "주먹", 0.6], ...], "views": [1, 3], "left": false,
-//   "dist": 0.42, "custom": { "name": { pose } } }. Pose names are the bench presets (dev.bench.presets).
+//   "dist": 0.42, "colour": false, "viewsPose": "편하게", "gizmoJoint": "검지 밑마디", "custom": { "name": { pose } } }. Pose names are the bench presets (dev.bench.presets).
 import { chromium } from 'playwright-core';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -43,6 +43,7 @@ await page.evaluate(([plan]) => {
   Object.assign(B.presets, plan.custom);
   B.mirror = plan.left; B.applyScale();
   B.S.dist = plan.dist;
+  d.S.colour = !!plan.colour; // flat-coloured hand: shading reads better than on the black glove
 }, [plan]);
 const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const set = (pose, view) => page.evaluate(([pose, view]) => {
@@ -97,7 +98,7 @@ for (const [A, Bn, dur] of plan.moves) {
 {
   const list = [];
   for (const mode of ['solid', 'wire', 'xray']) for (const v of [6, 3, 2]) {
-    await set(presets['편하게'], v);
+    await set(presets[plan.viewsPose || '편하게'], v);
     await page.evaluate((m) => window.__game.dev.bench.setView(m), mode);
     const f = `${OUT}/tmp/v_${list.length}.png`;
     await shot(f);
@@ -142,7 +143,7 @@ for (const [A, Bn, dur] of plan.moves) {
     after = `${OUT}/tmp/g1.png`; await page.screenshot({ path: after });
     await page.evaluate(() => window.__game.dev.bench.setView('solid')); await frame();
     await page.screenshot({ path: `${OUT}/tmp/g2.png` });
-    wrote = await page.evaluate((i) => { const B = window.__game.dev.bench, j = B.joints[i]; return j.cup ? B.pose.cup : B.pose[j.finger]; }, info.i);
+    wrote = await page.evaluate((i) => { const B = window.__game.dev.bench, j = B.joints[i]; return B.pose[j.finger]; }, info.i);
   }
   const was = info.pose[joint.startsWith('엄지') ? 'thumb' : ({ 검지: 'index', 중지: 'middle', 약지: 'ring', 새끼: 'pinky' })[joint.split(' ')[0]]];
   console.log(`[bench] gizmo ${joint}: ring ${hit ? 'found' : 'NOT found'}; pose before ${JSON.stringify(was)} after ${JSON.stringify(wrote)}`);
