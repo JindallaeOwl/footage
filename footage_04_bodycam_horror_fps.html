@@ -1730,9 +1730,54 @@
         osc.stop(t + 0.04);
       }
 
+      // Second slap on an already seated magazine: a gloved palm on the polymer baseplate. Nothing latches, so there is
+      // no click: a dull body knock that drops in pitch and a short, damped noise burst (glove on plastic), plus a
+      // faint tick of the magazine settling in the well. No recording of this exists in the CC0 set (see PROJECT.md 2-10 d).
+      palmSlap(ctx, dest, t, vol = 1) {
+        const v = vol * (0.9 + Math.random() * 0.2), f0 = 200 * (0.94 + Math.random() * 0.12);
+        const body = ctx.createOscillator();
+        body.type = 'sine';
+        body.frequency.setValueAtTime(f0, t);
+        body.frequency.exponentialRampToValueAtTime(f0 * 0.55, t + 0.045);
+        const bg = ctx.createGain();
+        bg.gain.setValueAtTime(0.0001, t);
+        bg.gain.exponentialRampToValueAtTime(0.42 * v, t + 0.002);
+        bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+        body.connect(bg); bg.connect(dest);
+        body.start(t); body.stop(t + 0.08);
+        const n = ctx.createBufferSource();
+        n.buffer = this.noiseBuffer;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 1700; lp.Q.value = 0.7;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, t);
+        ng.gain.exponentialRampToValueAtTime(0.3 * v, t + 0.001);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+        n.connect(lp); lp.connect(ng); ng.connect(dest);
+        n.start(t, Math.random() * 0.5); n.stop(t + 0.035);
+        const k = ctx.createBufferSource();
+        k.buffer = this.noiseBuffer;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'bandpass'; hp.frequency.value = 3200; hp.Q.value = 4;
+        const kg = ctx.createGain();
+        kg.gain.setValueAtTime(0.0001, t + 0.006);
+        kg.gain.exponentialRampToValueAtTime(0.06 * v, t + 0.007);
+        kg.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+        k.connect(hp); hp.connect(kg); kg.connect(dest);
+        k.start(t + 0.006, Math.random() * 0.5); k.stop(t + 0.025);
+        return [bg, ng, kg];
+      }
+
       playReloadStage(stage) {
         if (!this.initialized) return;
         const t = this.ctx.currentTime;
+        if (stage === 'tap') {
+          const out = this.ctx.createGain();
+          out.connect(this.master);
+          this.sendToRooms(out, 0.35);
+          this.palmSlap(this.ctx, out, t);
+          return;
+        }
         // Recordings first: press+slide-out, tip entering the magwell, seating click, hand on the slide, slide home
         if (SFX.buffers.magOut0) {
           if (stage === 'press') this.playFoley(this.magOutPool, 0.55);
@@ -4944,11 +4989,13 @@ float gloveHeight() {
         const RACK = [0.05, 0.05, -0.08, 0.26, 0.20, -0.30];
         const RACK_PUSH = [0.05, 0.048, -0.10, 0.27, 0.20, -0.30]; // gun hand pushes forward against the pull
         const empty = [
-          ...prefix.map((k) => ({ ...k, slide: 0.036 })),
-          // magazine pushed in, then the palm drops a few centimetres and slaps the baseplate home
-          { t: 0.79, gun: T13, L: 'mag', sock: 'push', off: [0, -0.035, 0.012], fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
-          { t: 0.84, gun: T13, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'in', stop: true },
-          { t: 0.87, gun: T13, L: 'mag', sock: 'push', stop: true, fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
+          ...prefix.filter((k) => k.t < 0.74).map((k) => ({ ...k, slide: 0.036 })),
+          // tak, tak: the push seats it (0.69), the palm stays on for a beat, comes off 15 mm and slaps straight
+          // back (0.80); the magazine is already home, so the second hit only confirms it
+          { t: 0.72, gun: T13, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out', stop: true },
+          { t: 0.765, gun: T13, L: 'mag', sock: 'push', off: [0, -0.015, 0.005], fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
+          { t: 0.80, gun: T13, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'in', stop: true },
+          { t: 0.82, gun: T13, L: 'mag', sock: 'push', stop: true, fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
           // the hand leaves the magazine out to the left, comes up beside the slide with the hook open and above it,
           // then settles over the top and closes (approaching from above: the open fingers clear the slide)
           { t: 0.927, gun: T13, L: 'slide', off: [-0.09, -0.08, 0.0], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
@@ -4969,7 +5016,7 @@ float gloveHeight() {
         ];
         this.reloadTimelines = {
           tactical: { keys: tactical, end: 1.14, track: { dt: 1 / 15, poses: TACT_TRACK }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in']] },
-          empty: { keys: empty, end: 1.61, track: { dt: 1 / 15, poses: EMPTY_TRACK, until: 0.867 }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in'], [0.84, 'tap'], [1.09, 'grab'], [1.19, 'release'], [1.19 + SLIDE_CLOSE, 'home']] }
+          empty: { keys: empty, end: 1.61, track: { dt: 1 / 15, poses: EMPTY_TRACK, until: 0.867 }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in'], [0.80, 'tap'], [1.09, 'grab'], [1.19, 'release'], [1.19 + SLIDE_CLOSE, 'home']] }
         };
         this.fingerPoses = {
           relaxed: { index: [-0.55, -0.8, -0.45], middle: [-0.65, -0.9, -0.5], ring: [-0.7, -0.95, -0.5], pinky: [-0.75, -1.0, -0.5], thumb: [-0.05, -0.2, -0.15, 0, 0.35] },
@@ -5103,7 +5150,7 @@ float gloveHeight() {
           I.p.v += 2.2;
           I.r.v += 0.8;
         } else if (name === 'tap') {
-          audio.playReloadStage('in'); // palm slap on the baseplate
+          audio.playReloadStage('tap'); // palm slap on the seated baseplate: no latch click
           I.y.v += 0.26;
           I.p.v += 1.8;
           I.r.v += 0.5;
