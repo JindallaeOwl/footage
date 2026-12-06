@@ -3578,6 +3578,8 @@
     const FLASH_TIME = 0.034; // muzzle flash: two frames of warm light, no visible flame (as in the reference)
     // Slide on a shot: fully back at once, held open ~3 frames (the chamber shows), then slammed home in ~1.5
     const SLIDE_TRAVEL = 0.044, SLIDE_HOLD = 0.05, SLIDE_CLOSE = 0.025;
+    // The magazine's top (follower round) sits 88 mm above its seated base: that far down the axis it clears the grip
+    const MAG_CLEAR = 0.088;
 
     // Per-shot recoil, tracked frame by frame (60 fps) in the bodycam reference; t = seconds after the shot,
     // values are fractions of each shot's amplitude. One unbroken motion, no holds:
@@ -4534,6 +4536,13 @@ float gloveHeight() {
           tint(place(new THREE.SphereGeometry(0.0046, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.6, 1), 0, 0.0834 + SA * 0.0095, 0.002 - CA * 0.0095, roundTilt, 0, 0), COPPER)
         ], steelMat);
         this.gunGroup.add(this.magazine);
+        // The same magazine empty (the one an empty reload drops): no round on top, the follower up at the lips
+        this.magEmptyMesh = meshOf(new THREE.Group(), [
+          tint(place(new RoundedBoxGeometry(0.0305, 0.0075, 0.054, 2, 0.003), 0, -0.0036, -0.001), FRAME),
+          tint(place(new THREE.BoxGeometry(0.0215, 0.0789, 0.033), 0, 0.03945, 0), STEEL),
+          tint(place(new THREE.BoxGeometry(0.0185, 0.0045, 0.030), 0, 0.0805, 0.001), FRAME)
+        ], steelMat);
+        this.magEmptyMesh.removeFromParent();
 
         // True Muzzle & Ejection Anchors
         this.muzzleAnchor = new THREE.Object3D();
@@ -4737,6 +4746,7 @@ float gloveHeight() {
         this.reloadVarForce = null;
         this.drawReloadVariation();
         this.droppedMags = [];
+        this.ejectingMag = null;
         this.fireCooldown = 0;
         this.flashTimer = 0;
         this.buildReloadTimelines();
@@ -4906,6 +4916,7 @@ float gloveHeight() {
         this.lightInitialized = false;
         for (const d of this.droppedMags) this.scene.remove(d.mesh);
         this.droppedMags.length = 0;
+        this.ejectingMag = null;
         this.leftHand.position.set(0, 0, 0);
         this.leftHand.quaternion.identity();
         this.magazine.visible = true;
@@ -4916,6 +4927,7 @@ float gloveHeight() {
       // ---- Reload choreography -------------------------------------------------------------
       // Keys: gun = pose offset [x, y, z, pitch, yaw, roll]; L = support-hand target ('grip', 'mag', 'slide' or
       // { cam, rot } in camera space); fl = support-hand finger pose; mag = 'seat' spec { d, tilt } / 'hand' / 'hidden';
+      // 'old' = the old magazine, seated until the release press, then gone from the gun (stepEjectingMag slides it out);
       // slide = held slide offset (null = free); rIdx = right index off the trigger; rThumb = magazine release press.
       // `ease` shapes the motion INTO that key: hands leave fast and settle softly.
       buildReloadTimelines() {
@@ -4961,10 +4973,10 @@ float gloveHeight() {
           { t: 0.00, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0, stop: true },
           // The support hand peels off down and out before the gun rolls up toward the lens (otherwise the wrist
           // and sleeve end point straight at the camera)
-          { t: 0.05, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0.5, rThumb: 0.3 },
-          { t: 0.10, gun: N, L: { cam: [-0.12, -0.30, -0.28], rot: [0.35, 0, 0.25] }, fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 1, ease: 'out' },
-          { t: 0.14, gun: N, L: { cam: [-0.15, -0.36, -0.26], rot: [0.5, 0, 0.4] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0, ease: 'in' },
-          { t: 0.26, gun: N, L: { cam: [-0.24, -0.52, -0.12], rot: [0.9, 0.2, 0.6] }, fl: 'relaxed', mag: 'hidden', rIdx: 1, rThumb: 0 },
+          { t: 0.05, gun: N, L: 'grip', fl: 'grip', mag: 'old', rIdx: 0.5, rThumb: 0.3 },
+          { t: 0.10, gun: N, L: { cam: [-0.12, -0.30, -0.28], rot: [0.35, 0, 0.25] }, fl: 'relaxed', mag: 'old', rIdx: 1, rThumb: 1, ease: 'out' },
+          { t: 0.14, gun: N, L: { cam: [-0.15, -0.36, -0.26], rot: [0.5, 0, 0.4] }, fl: 'relaxed', mag: 'old', rIdx: 1, rThumb: 0, ease: 'in' },
+          { t: 0.26, gun: N, L: { cam: [-0.24, -0.52, -0.12], rot: [0.9, 0.2, 0.6] }, fl: 'relaxed', mag: 'old', rIdx: 1, rThumb: 0 },
           { t: 0.32, gun: N, L: { cam: [-0.23, -0.50, -0.14], rot: [0.9, 0.2, 0.6] }, fl: 'holdMag', mag: 'hand', rIdx: 1, rThumb: 0 },
           { t: 0.48, gun: N, L: 'mag', fl: 'holdMag', mag: seat(-0.105, 0.30, 0.12), rIdx: 1, rThumb: 0, ease: 'out' },
           { t: 0.56, gun: N, L: 'mag', fl: 'holdMag', mag: seat(-0.050, 0.07, 0.03), rIdx: 1, rThumb: 0 },
@@ -5016,8 +5028,8 @@ float gloveHeight() {
           { t: 1.58, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
         ];
         this.reloadTimelines = {
-          tactical: { keys: tactical, end: 1.14, track: { dt: 1 / 15, poses: TACT_TRACK }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in']] },
-          empty: { keys: empty, end: 1.61, track: { dt: 1 / 15, poses: EMPTY_TRACK, until: 0.867 }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in'], [0.80, 'tap'], [1.09, 'grab'], [1.19, 'release'], [1.19 + SLIDE_CLOSE, 'home']] }
+          tactical: { keys: tactical, end: 1.14, track: { dt: 1 / 15, poses: TACT_TRACK }, events: [[0.07, 'press'], [0.60, 'catch'], [0.69, 'in']] },
+          empty: { keys: empty, end: 1.61, track: { dt: 1 / 15, poses: EMPTY_TRACK, until: 0.867 }, events: [[0.07, 'press'], [0.60, 'catch'], [0.69, 'in'], [0.80, 'tap'], [1.09, 'grab'], [1.19, 'release'], [1.19 + SLIDE_CLOSE, 'home']] }
         };
         this.fingerPoses = {
           relaxed: { index: [-0.55, -0.8, -0.45], middle: [-0.65, -0.9, -0.5], ring: [-0.7, -0.95, -0.5], pinky: [-0.75, -1.0, -0.5], thumb: [-0.05, -0.2, -0.15, 0, 0.35] },
@@ -5141,12 +5153,7 @@ float gloveHeight() {
         if (name === 'press') {
           audio.playReloadStage('press');
           I.r.v -= 0.5;
-        } else if (name === 'drop') {
-          audio.playReloadStage('out');
-          this.spawnDroppedMag();
-          I.y.v += 0.09; // lighter, and the support hand has let go
-          I.p.v += 0.7;
-          I.r.v -= 0.9;
+          this.startEjectingMag(); // the catch lets go: the empty magazine starts down the magwell
         } else if (name === 'catch') {
           audio.playReloadStage('catch');
           I.p.v -= 0.9; // magazine snags the magwell edge
@@ -5177,33 +5184,100 @@ float gloveHeight() {
         }
       }
 
-      spawnDroppedMag() {
-        const m = new THREE.Mesh(this.magMesh.geometry, this.magMesh.material);
-        this.magazine.updateWorldMatrix(true, false);
-        this.magazine.matrixWorld.decompose(m.position, m.quaternion, m.scale);
+      // The empty magazine leaving the gun (PROJECT.md 2-10, magazine step 1). From the release press it is its own
+      // object: first it slides down the magwell axis, pulled by gravity and by the gun moving away from it (the
+      // traced path lifts and rolls the gun just then), until its top clears the grip; from there it falls free with
+      // the velocity and spin it had. It lives in the viewmodel's world coordinates (gun and hands are posed at their
+      // real size and distance) and is drawn by the viewmodel camera, so it leaves the gun at the same place and
+      // size on screen; only once it is outside even the wider world view does it join the world pass.
+      startEjectingMag() {
+        const src = this.ammo > 0 ? this.magMesh : this.magEmptyMesh; // a tactical reload drops rounds still loaded
+        const m = new THREE.Mesh(src.geometry, src.material);
+        m.layers.set(VIEW_LAYER);
+        m.matrixAutoUpdate = true;
         this.scene.add(m);
-        _v1.copy(this.magAxis).negate().transformDirection(this.gunGroup.matrixWorld);
-        this.droppedMags.push({
-          mesh: m,
-          vel: _v1.clone().multiplyScalar(1.1),
-          ang: new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 6),
-          rest: false,
-          restQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.random() * Math.PI * 2, Math.PI / 2, 'YXZ'))
-        });
+        const e = {
+          mesh: m, d: 0, v: 0, sliding: true, vm: true,
+          prevP: null, prevV: new THREE.Vector3(), prevQ: new THREE.Quaternion(),
+          vel: new THREE.Vector3(), ang: new THREE.Vector3(), rest: false
+        };
+        this.ejectingMag = e;
+        this.droppedMags.push(e);
         if (this.droppedMags.length > 6) this.scene.remove(this.droppedMags.shift().mesh);
+        this.poseEjectingMag(e);
+      }
+
+      // World pose of the sliding magazine: on the magwell axis, `d` along it (negative = out)
+      poseEjectingMag(e) {
+        _v1.copy(this.magBase).addScaledVector(this.magAxis, e.d);
+        _m1.compose(_v1, this.magSeatQuat, _s1.set(1, 1, 1)).premultiply(this.gunGroup.matrixWorld);
+        _m1.decompose(e.mesh.position, e.mesh.quaternion, e.mesh.scale);
+      }
+
+      // Slide phase, run after the gun is posed for the frame (the magazine rides the gun's motion exactly)
+      stepEjectingMag(dt, audio) {
+        const e = this.ejectingMag;
+        if (!e || !e.sliding || dt <= 0) return;
+        this.gunGroup.updateWorldMatrix(true, false);
+        const gw = this.gunGroup.matrixWorld;
+        // acceleration of the magwell mouth in the world (finite difference of its position over frames)
+        const p = _v2.copy(this.magBase).applyMatrix4(gw);
+        const vP = _v3.set(0, 0, 0), aP = _v4.set(0, 0, 0);
+        if (e.prevP) {
+          vP.copy(p).sub(e.prevP).divideScalar(dt);
+          aP.copy(vP).sub(e.prevV).divideScalar(dt);
+        }
+        // out along the magwell = -magAxis in the world
+        const out = _v5.copy(this.magAxis).negate().transformDirection(gw);
+        // relative acceleration along the axis: gravity minus the gun's own acceleration; the polymer magwell
+        // drags a little (an empty Glock magazine drops free but not as if greased)
+        let a = (-9.8 - aP.y) * out.y - aP.x * out.x - aP.z * out.z;
+        a = a * 0.85;
+        e.v = Math.max(0, e.v + a * dt); // it cannot climb back past the catch
+        e.d -= e.v * dt;
+        this.poseEjectingMag(e);
+        if (-e.d >= MAG_CLEAR) {
+          // top of the magazine past the bottom of the grip: free fall from here, with the gun's velocity at the
+          // magwell, the slide speed along the axis and the gun's spin (from its turn over the last frame)
+          e.sliding = false;
+          e.vel.copy(vP).addScaledVector(out, e.v);
+          _q1.setFromRotationMatrix(_m1.extractRotation(gw));
+          _q2.copy(e.prevQ).invert().premultiply(_q1); // world turn over the frame
+          const w = 2 * Math.acos(Math.min(1, Math.abs(_q2.w))) / dt, sn = Math.sqrt(Math.max(1e-9, 1 - _q2.w * _q2.w));
+          e.ang.set(_q2.x / sn, _q2.y / sn, _q2.z / sn).multiplyScalar(_q2.w < 0 ? -w : w);
+          if (!(w > 1e-4)) e.ang.set(0, 0, 0);
+          this.ejectingMag = null;
+          audio.playReloadStage('out');
+          const I = this.inertia; // the gun is a magazine lighter
+          I.y.v += 0.09;
+          I.p.v += 0.7;
+          I.r.v -= 0.9;
+        }
+        e.prevP = (e.prevP || new THREE.Vector3()).copy(p);
+        e.prevV.copy(vP);
+        e.prevQ.setFromRotationMatrix(_m1.extractRotation(gw));
       }
 
       updateDroppedMags(dt, audio) {
         for (const d of this.droppedMags) {
+          if (d.sliding) continue;
           const p = d.mesh.position;
-          if (d.rest) {
-            d.mesh.quaternion.slerp(d.restQuat, Math.min(1, dt * 14));
-            continue;
+          if (d.vm) {
+            // hand over to the world pass once it is outside the world view (the viewmodel view lies inside it)
+            // (both ends: the base and the top round)
+            _v1.copy(p).project(this.camera);
+            _v2.set(0, MAG_CLEAR, 0).applyQuaternion(d.mesh.quaternion).add(p).project(this.camera);
+            const off = (v) => Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1 || v.z > 1;
+            if ((off(_v1) && off(_v2)) || p.y < 0.05) {
+              d.vm = false;
+              d.mesh.layers.set(0);
+            }
           }
+          if (d.rest) continue;
           d.vel.y -= 9.8 * dt;
           p.addScaledVector(d.vel, dt);
-          _q1.setFromEuler(_vmEuler.set(d.ang.x * dt, d.ang.y * dt, d.ang.z * dt));
-          d.mesh.quaternion.multiply(_q1);
+          const w = d.ang.length();
+          if (w > 1e-6) d.mesh.quaternion.premultiply(_q1.setFromAxisAngle(_v1.copy(d.ang).divideScalar(w), w * dt));
           if (p.y < 0.012) {
             p.y = 0.012;
             if (d.vel.y < -0.7) audio.playMagDrop(p, Math.min(1, -d.vel.y / 3));
@@ -5211,7 +5285,13 @@ float gloveHeight() {
             d.vel.x *= 0.5;
             d.vel.z *= 0.5;
             d.ang.multiplyScalar(0.45);
-            if (Math.abs(d.vel.y) < 0.35) d.rest = true;
+            if (Math.abs(d.vel.y) < 0.35) {
+              // lie flat on a side
+              d.rest = true;
+              _v1.set(1, 0, 0).applyQuaternion(d.mesh.quaternion);
+              _q1.setFromUnitVectors(_v1, _v2.set(0, _v1.y >= 0 ? 1 : -1, 0));
+              d.mesh.quaternion.premultiply(_q1);
+            }
           }
         }
       }
@@ -5416,7 +5496,12 @@ float gloveHeight() {
         this.resolveSupportContact(strength, seg.h);
 
         // Magazine: rides in the support hand whenever the hand holds it, otherwise sits in the magwell
-        if (a.mag === 'hidden' || b.mag === 'hidden') {
+        if (a.mag === 'old' || b.mag === 'old') {
+          // the old magazine: seated in the gun until the release press, then its own object (stepEjectingMag)
+          const seated = !this.reloadFired.has(0);
+          this.magazine.visible = seated;
+          if (seated) { this.magazine.position.copy(this.magBase); this.magazine.quaternion.copy(this.magSeatQuat); }
+        } else if (a.mag === 'hidden' || b.mag === 'hidden') {
           this.magazine.visible = false;
         } else {
           this.magazine.visible = true;
@@ -5729,6 +5814,7 @@ float gloveHeight() {
         // Hands, magazine and arms follow the posed gun
         this.pivot.updateWorldMatrix(true, true);
         this.applyReloadPose(seg, dt);
+        this.stepEjectingMag(dt, audio);
         this.pivot.updateWorldMatrix(true, true);
         for (const arm of this.arms) this.solveArm(arm);
 
