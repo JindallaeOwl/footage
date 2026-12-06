@@ -52,6 +52,13 @@ const rows = await page.evaluate(([type, fps, tweak]) => {
   };
   const SLIDE_P = [[-26, 0], [150, 0], [160.5, 10.5], [160.5, 21.5], [156.5, 26], [-23, 26], [-26, 22.5]];
   const sdSlide = (p) => { const x = p.x * 1000, y = p.y * 1000, u = -p.z * 1000; const a = sd2(SLIDE_P, u, y) + 2.7, b = Math.abs(x) - 12.75 + 2.7; return (Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - 2.7) / 1000; };
+  const polyM = (pts) => pts.map(([u, y]) => [u * 1000, y * 1000]);
+  const ext = (pts, hw, r) => (x, y, u) => { const a = sd2(pts, u, y) + r, b = Math.abs(x) - hw + r; return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - r; };
+  const frame = ext(polyM([[0.149, -0.0005], [0.151, -0.020], [0.079, -0.021], [0.077, -0.044], [0.071, -0.050], [0.036, -0.0505], [0.024, -0.042], [0.020, -0.040], [0.0000, -0.0976], [-0.0472, -0.0812], [-0.0425, -0.063], [-0.0295, -0.030], [-0.0335, -0.019], [-0.038, -0.011], [-0.032, -0.004], [-0.022, -0.0005]]), 11.75, 1.8);
+  const guardHole = ext(polyM([[0.0705, -0.025], [0.0705, -0.0415], [0.064, -0.0455], [0.037, -0.0455], [0.0285, -0.038], [0.0305, -0.025]]), 30, 0);
+  const gripS = ext(polyM([[0.0175, -0.0385], [-0.0005, -0.0945], [-0.0432, -0.0795], [-0.0395, -0.063], [-0.0262, -0.0315], [-0.012, -0.024], [0.006, -0.0255]]), 15.25, 4.5);
+  const lightS = ext(polyM([[0.083, -0.0212], [0.144, -0.0212], [0.144, -0.0425], [0.095, -0.0425], [0.082, -0.033]]), 12.75, 2.5);
+  const frameSD = (p) => { const x = p.x * 1000, y = p.y * 1000, u = -p.z * 1000; return Math.min(Math.max(frame(x, y, u), -guardHole(x, y, u)), gripS(x, y, u), lightS(x, y, u)) / 1000; };
   const faceOf = (p) => { // nearest face name of the slide
     const d = { left: Math.abs(p.x + 0.01275), right: Math.abs(p.x - 0.01275), bottom: Math.abs(p.y), top: Math.abs(p.y - 0.026), front: Math.abs(p.z - SB.min.z), rear: Math.abs(p.z - SB.max.z) };
     return Object.entries(d).sort((a, b) => a[1] - b[1])[0][0];
@@ -119,11 +126,15 @@ const rows = await page.evaluate(([type, fps, tweak]) => {
     w.slide.updateWorldMatrix(true, false);
     inv.copy(w.slide.matrixWorld).invert();
     const per = {};
-    let minAll = 1e9, minAllR = '';
+    let minAll = 1e9, minAllR = '', minF = 1e9, minFR = '';
+    const ginv = new T.Matrix4().copy(w.gunGroup.matrixWorld).invert(), gv = new T.Vector3();
     for (let i = 0; i < L.length / 3; i++) {
       v.set(L[i * 3], L[i * 3 + 1], L[i * 3 + 2]).applyMatrix4(inv);
       const d = sdSlide(v), r = region[i];
       if (!per[r] || d < per[r].d) per[r] = { d, face: faceOf(v) };
+      gv.set(L[i * 3], L[i * 3 + 1], L[i * 3 + 2]).applyMatrix4(ginv);
+      const df = frameSD(gv);
+      if (df < minF) minF = df, minFR = r + '@' + [gv.x, gv.y, -gv.z].map((x) => (x * 1000).toFixed(0)).join(',');
       if (d < minAll) minAll = d, minAllR = r + '@' + [v.x, v.y, -v.z].map((x) => (x * 1000).toFixed(0)).join(',');
     }
     // hand slip relative to the slide while L = 'slide'
@@ -171,7 +182,7 @@ const rows = await page.evaluate(([type, fps, tweak]) => {
     }
     const mm = (x) => +(x * 1000).toFixed(1);
     const row = { t: +t.toFixed(3), k: seg ? `${seg.a.t}->${seg.b.t}` : '', L: key ? (typeof key.L === 'string' ? key.L : 'cam') : '', slide: mm(w.slideOffset),
-      slideMin: mm(minAll) + ' ' + minAllR,
+      slideMin: mm(minAll) + ' ' + minAllR, frameMin: mm(minF) + ' ' + minFR, penD: pen.d ? mm(pen.d) : 0, penW: pen.d ? pen.what : '',
       palm: per.palm ? mm(per.palm.d) + per.palm.face[0] : '', tips: ['thumbTip', 'indexTip', 'middleTip', 'ringTip', 'pinkyTip'].map((r) => per[r] ? mm(per[r].d) + per[r].face[0] : '').join(' '),
       hand: [hp.x, hp.y, hp.z].map(mm).join(','), pen: pen.d ? mm(pen.d) + ' ' + pen.what + ' @gun ' + (() => { const q = new T.Vector3(...pen.p).applyMatrix4(new T.Matrix4().copy(w.gunGroup.matrixWorld).invert()); return [q.x, q.y, q.z].map(mm).join(','); })() : 0, gapR: mm(gap.d) + ' ' + (gap.what || '') };
     out.push(row);
@@ -180,6 +191,14 @@ const rows = await page.evaluate(([type, fps, tweak]) => {
 }, [type, Number(fpsArg), tweak]);
 console.log('slide box mm (slide local, min/max):', JSON.stringify(rows.box), 'verts L/R/sleeve', rows.n.join('/'));
 console.log('faces: l r t(op) b(ottom) f(ront) r(ear); negative = inside the slide box; pen = depth into right glove/sleeve');
-for (const r of rows.rows) console.log([r.t, r.k.padEnd(12), r.L.padEnd(5), 'slide', r.slide, '| min', r.slideMin.padEnd(30), '| palm', r.palm.padEnd(7), '| tips T I M R P', r.tips.padEnd(34), '| hand', r.hand.padEnd(20), '| pen', String(r.pen).padEnd(48), '| gapR', r.gapR].join(' '));
+for (const r of rows.rows) console.log([r.t, r.k.padEnd(12), r.L.padEnd(5), 'slide', r.slide, '| min', r.slideMin.padEnd(30), '| frame', r.frameMin.padEnd(28), '| palm', r.palm.padEnd(7), '| tips T I M R P', r.tips.padEnd(34), '| hand', r.hand.padEnd(20), '| pen', String(r.pen).padEnd(48), '| gapR', r.gapR].join(' '));
+// summary: worst penetrations per 0.1 s window (slide, frame/grip, firing hand), mm
+console.log('\nSUMMARY window | slide min | frame min | right hand pen');
+for (let a = 0; a < 2; a += 0.1) {
+  const R = rows.rows.filter((r) => r.t >= a && r.t < a + 0.1); if (!R.length) continue;
+  const worst = (f) => R.reduce((m, r) => (f(r) < f(m) ? r : m));
+  const ws = worst((r) => parseFloat(r.slideMin)), wf = worst((r) => parseFloat(r.frameMin)), wp = worst((r) => -r.penD);
+  console.log(`${a.toFixed(1)}-${(a + 0.1).toFixed(1)} | ${ws.slideMin} (${ws.t}) | ${wf.frameMin} (${wf.t}) | ${wp.penD} ${wp.penW} (${wp.t})`);
+}
 if (errors.length) console.log('ERRORS', errors);
 await browser.close();

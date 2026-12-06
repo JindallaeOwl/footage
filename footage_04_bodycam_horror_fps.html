@@ -4161,6 +4161,75 @@ float gloveHeight() {
       return out.setFromRotationMatrix(_vmMat.makeBasis(x, y, z));
     }
 
+    // ---- Reload contact: the support hand cannot pass through the pistol or the firing hand ----
+    // Pistol as signed distance (gun space, mm; x right, y up, u forward = -z): the same extruded outlines the model is
+    // built from (tests/gripfit.js, tests/reload/contact.mjs measure with these).
+    const sdPoly = (pts, u, y) => {
+      let d = Infinity, s = 1;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const ax = pts[j][0], ay = pts[j][1], ex = pts[i][0] - ax, ey = pts[i][1] - ay, wx = u - ax, wy = y - ay;
+        const t = Math.max(0, Math.min(1, (wx * ex + wy * ey) / (ex * ex + ey * ey)));
+        const dx = wx - ex * t, dy = wy - ey * t;
+        d = Math.min(d, dx * dx + dy * dy);
+        const c1 = y >= ay, c2 = y < pts[i][1], c3 = ex * wy > ey * wx;
+        if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) s = -s;
+      }
+      return s * Math.sqrt(d);
+    };
+    const sdExtrude = (pts, hw, r) => {
+      const P = pts.map(([u, y]) => [u * 1000, y * 1000]);
+      return (x, y, u) => { const a = sdPoly(P, u, y) + r, b = Math.abs(x) - hw + r; return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - r; };
+    };
+    const SD_FRAME = sdExtrude([[0.149, -0.0005], [0.151, -0.020], [0.079, -0.021], [0.077, -0.044], [0.071, -0.050], [0.036, -0.0505], [0.024, -0.042], [0.020, -0.040], [0.0000, -0.0976], [-0.0472, -0.0812], [-0.0425, -0.063], [-0.0295, -0.030], [-0.0335, -0.019], [-0.038, -0.011], [-0.032, -0.004], [-0.022, -0.0005]], 11.75, 1.8);
+    const SD_GUARD_HOLE = sdExtrude([[0.0705, -0.025], [0.0705, -0.0415], [0.064, -0.0455], [0.037, -0.0455], [0.0285, -0.038], [0.0305, -0.025]], 30, 0);
+    const SD_GRIP = sdExtrude([[0.0175, -0.0385], [-0.0005, -0.0945], [-0.0432, -0.0795], [-0.0395, -0.063], [-0.0262, -0.0315], [-0.012, -0.024], [0.006, -0.0255]], 15.25, 4.5);
+    const SD_SLIDE = sdExtrude([[-0.026, 0.0], [0.150, 0.0], [0.1605, 0.0105], [0.1605, 0.0215], [0.1565, 0.026], [-0.023, 0.026], [-0.026, 0.0225]], 12.75, 2.7);
+    const SD_LIGHT = sdExtrude([[0.083, -0.0212], [0.144, -0.0212], [0.144, -0.0425], [0.095, -0.0425], [0.082, -0.033]], 12.75, 2.5);
+    const gunSD = (x, y, u, slideMm) => Math.min(Math.max(SD_FRAME(x, y, u), -SD_GUARD_HOLE(x, y, u)), SD_GRIP(x, y, u), SD_LIGHT(x, y, u), SD_SLIDE(x, y, u + slideMm));
+
+    // Glove as capsules fitted to its own surface (rest pose): one per finger segment, radius = 85th percentile of the
+    // segment's vertices, the distal ones reaching to their farthest vertex; the palm as three capsules across it.
+    // Entries: [bone index, ax, ay, az, bx, by, bz, r] in bone space (metres, before HAND_SCALE).
+    let gloveColliders = null;
+    function buildGloveColliders() {
+      if (gloveColliders) return gloveColliders;
+      const geo = gloveTemplate, pos = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+      const { root, bones } = makeGloveBones();
+      root.updateMatrixWorld(true);
+      const inv = bones.map((b) => new THREE.Matrix4().copy(b.matrixWorld).invert());
+      const byBone = bones.map(() => []);
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        let bb = 0, bw = -1;
+        for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > bw) { bw = sw.getComponent(i, k); bb = si.getComponent(i, k); }
+        byBone[bb].push(v.fromBufferAttribute(pos, i).applyMatrix4(inv[bb]).toArray());
+      }
+      const pct = (arr, q) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q * s.length))] || 0; };
+      const out = [];
+      bones.forEach((b, j) => {
+        const child = b.children.find((c) => c.isBone && bones.indexOf(c) > j && c.position.z < 0 && Math.abs(c.position.x) < 1e-6);
+        const vs = byBone[j];
+        if (j < 3 || !vs.length) return; // root, cup and wrist: palm and cuff are handled below
+        const len = child ? -child.position.z : Math.max(...vs.map((p) => -p[2])) * 0.9;
+        const r = pct(vs.map(([x, y, z]) => { const t = Math.max(0, Math.min(len, -z)); return Math.hypot(x, y, z + t); }), 0.85);
+        out.push([j, 0, 0, 0, 0, 0, -Math.max(0, len - r), r]);
+      });
+      // palm: four capsules side by side along its length, as thick as the palm and spanning its width and length
+      const palm = byBone[0].concat(byBone[1].map(([x, y, z]) => [x + GLOVE_CUP_AT[0], y + GLOVE_CUP_AT[1], z + GLOVE_CUP_AT[2]])).filter((p) => p[2] < 0.005);
+      const ys = palm.map((p) => p[1]), xs = palm.map((p) => p[0]), zs = palm.map((p) => p[2]);
+      const yMid = (pct(ys, 0.04) + pct(ys, 0.96)) / 2, rP = (pct(ys, 0.96) - pct(ys, 0.04)) / 2;
+      const x0 = pct(xs, 0.03) + rP, x1 = pct(xs, 0.97) - rP, z0 = pct(zs, 0.97) - rP, z1 = pct(zs, 0.02) + rP;
+      for (let k = 0; k < 4; k++) { const x = x0 + ((x1 - x0) * k) / 3; out.push([0, x, yMid, z0, x, yMid, z1, rP]); }
+      // gauntlet cuff: along +z (toward the elbow) from the wrist pivot
+      const cuff = byBone[2];
+      if (cuff.length) {
+        const cz = cuff.map((p) => p[2]), len = pct(cz, 0.9), r = pct(cuff.map(([x, y]) => Math.hypot(x, y)), 0.85);
+        out.push([2, 0, 0, Math.min(len, r * 0.5), 0, 0, Math.max(r * 0.5, len - r), r]);
+      }
+      gloveColliders = out;
+      return out;
+    }
+
     // Muzzle gas: thin translucent jets that shoot forward from the muzzle, widen, curl apart and are gone in
     // ~0.3 s (noise ribbons stretched along the jet, not round puffs). Idle jets are parked far away, so they are
     // culled but still compiled up front.
@@ -4436,6 +4505,7 @@ float gloveHeight() {
         this.leftHand = new THREE.Group(); // support hand offset: the reload drives it away from the grip
         this.gunGroup.add(this.leftHand);
         this.handL = buildGloveHand(gloveMat);
+        buildGloveColliders(); // fit the contact capsules now, not on the first reload frame
         this.handRootL = new THREE.Object3D();
         const mirror = new THREE.Group();
         mirror.scale.set(-HAND_SCALE, HAND_SCALE, HAND_SCALE); // left hand = mirrored right hand
@@ -4454,8 +4524,11 @@ float gloveHeight() {
           return new THREE.Matrix4().makeBasis(x, y, z).setPosition(...pos);
         };
         this.magSockets = {
-          hold: sock([-0.030, -0.024, -0.038], [1, 0, -0.7], [0, 0, 1]),
-          push: sock([0.0, -0.013, -0.050], [0, -1, 0], [0, 0, 1])
+          // (moved 18 mm along the magazine so the hand holds it lower: tests/reload/fingerfit.mjs, clear of the firing
+          // hand and the grip while it goes in)
+          hold: sock([-0.0122, -0.0415, -0.0414], [1, 0, -0.7], [0, 0, 1]),
+          // (palm 30 mm toward its little-finger side of the baseplate: centred, it went 17 mm into the firing hand's heel)
+          push: sock([-0.03, -0.0185, -0.0568], [0, -1, 0], [0, 0, 1])
         };
         this.magSocketInv = {
           hold: this.magSockets.hold.clone().invert(),
@@ -4629,6 +4702,71 @@ float gloveHeight() {
         poseHand(this.handL, g.fingersL);
       }
 
+      // Pushes the support hand out of the pistol and the firing hand (glove capsules fitted to the glove surface,
+      // pistol as its signed distance). Penetration is removed at once; when the hand clears, the push eases off so it
+      // returns to its path without a snap. A little give (CONTACT_GIVE) lets the glove press on a surface.
+      resolveSupportContact(strength) {
+        const C = this._contact || (this._contact = {
+          cols: buildGloveColliders(), push: new THREE.Vector3(), held: new THREE.Vector3(), gunInv: new THREE.Matrix4(),
+          a: new THREE.Vector3(), b: new THREE.Vector3(), m: new THREE.Matrix4(), R: [], L: [], g: new THREE.Vector3(), last: 0
+        });
+        const dt = Math.max(1e-4, Math.min(0.05, this.now - C.last || 1 / 60)); C.last = this.now;
+        const GIVE = 1.5, slideMm = this.slideOffset * 1000;
+        this.gunGroup.updateWorldMatrix(true, false);
+        C.gunInv.copy(this.gunGroup.matrixWorld).invert();
+        // capsules of a hand in gun space, mm: [ax, ay, au, bx, by, bu, r]
+        const caps = (hand, out) => {
+          out.length = 0;
+          const bones = hand.mesh.skeleton.bones;
+          for (const c of C.cols) {
+            const bone = bones[c[0]];
+            C.m.multiplyMatrices(C.gunInv, bone.matrixWorld);
+            C.a.set(c[1], c[2], c[3]).applyMatrix4(C.m); C.b.set(c[4], c[5], c[6]).applyMatrix4(C.m);
+            out.push([C.a.x * 1000, C.a.y * 1000, -C.a.z * 1000, C.b.x * 1000, C.b.y * 1000, -C.b.z * 1000, c[7] * 1000 * HAND_SCALE]);
+          }
+          return out;
+        };
+        const segD = (x, y, u, c) => {
+          const ex = c[3] - c[0], ey = c[4] - c[1], eu = c[5] - c[2], wx = x - c[0], wy = y - c[1], wu = u - c[2];
+          const L2 = ex * ex + ey * ey + eu * eu, t = L2 > 1e-9 ? Math.max(0, Math.min(1, (wx * ex + wy * ey + wu * eu) / L2)) : 0;
+          return Math.hypot(wx - ex * t, wy - ey * t, wu - eu * t) - c[6];
+        };
+        const R = caps(this.handR, C.R);
+        const sd = (x, y, u) => { let d = gunSD(x, y, u, slideMm); for (const c of R) d = Math.min(d, segD(x, y, u, c)); return d; };
+        C.push.set(0, 0, 0);
+        if (strength > 0) {
+          this.leftHand.updateMatrixWorld(true);
+          for (let it = 0; it < 8; it++) {
+            const L = caps(this.handL, C.L);
+            let n = 0, deep = 0; const acc = C.g.set(0, 0, 0);
+            for (const c of L) for (const t of [0, 0.5, 1]) {
+              const x = c[0] + (c[3] - c[0]) * t, y = c[1] + (c[4] - c[1]) * t, u = c[2] + (c[5] - c[2]) * t;
+              const d = sd(x, y, u) - c[6] + GIVE;
+              if (d >= 0) continue;
+              const h = 0.5, gx = sd(x + h, y, u) - sd(x - h, y, u), gy = sd(x, y + h, u) - sd(x, y - h, u), gu = sd(x, y, u + h) - sd(x, y, u - h);
+              const gl = Math.hypot(gx, gy, gu) || 1;
+              acc.x += (gx / gl) * -d; acc.y += (gy / gl) * -d; acc.z -= (gu / gl) * -d; // u = -z
+              n++; deep = Math.max(deep, -d);
+            }
+            if (!n) break;
+            // move by the deepest penetration along the depth-weighted mean normal
+            if (acc.lengthSq() < 1e-12) break;
+            acc.normalize().multiplyScalar((strength * Math.min(deep, 30)) / 1000);
+            C.push.add(acc);
+            this.leftHand.position.add(acc);
+            this.leftHand.updateMatrixWorld(true);
+          }
+        }
+        // held = offset applied last frame. A deeper push takes over at once; a shallower one lets the earlier offset
+        // ease off (~60 ms) instead of snapping the hand back onto its path
+        if (strength > 0 && C.held.lengthSq() > C.push.lengthSq()) {
+          const extra = C.g.subVectors(C.held, C.push).multiplyScalar(Math.exp(-dt / 0.06));
+          this.leftHand.position.add(extra);
+          this.leftHand.updateMatrixWorld(true);
+          C.held.copy(C.push).add(extra);
+        } else C.held.copy(C.push);
+      }
+
       // Support-hand finger pose (test tools fit reload contacts through this)
       poseSupportFingers(pose) { poseHand(this.handL, pose); }
 
@@ -4788,6 +4926,8 @@ float gloveHeight() {
         ];
         const tactical = [
           ...prefix,
+          // off the baseplate out to the left and onto the grip from the front left (straight up went through the frame)
+          { t: 0.83, gun: LOW, L: 'grip', off: [-0.05, -0.02, -0.015], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'out' },
           { t: 0.92, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0, ease: 'snap' },
           { t: 1.10, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
         ];
@@ -4809,8 +4949,10 @@ float gloveHeight() {
           { t: 0.79, gun: T13, L: 'mag', sock: 'push', off: [0, -0.035, 0.012], fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
           { t: 0.84, gun: T13, L: 'mag', sock: 'push', fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'in', stop: true },
           { t: 0.87, gun: T13, L: 'mag', sock: 'push', stop: true, fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
-          { t: 0.927, gun: T13, L: 'slide', off: [-0.06, -0.15, -0.02], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
-          { t: 1.05, gun: RACK, L: 'slide', off: [-0.035, 0.03, -0.005], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
+          // the hand leaves the magazine out to the left, comes up beside the slide with the hook open and above it,
+          // then settles over the top and closes (approaching from above: the open fingers clear the slide)
+          { t: 0.927, gun: T13, L: 'slide', off: [-0.09, -0.08, 0.0], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
+          { t: 1.04, gun: RACK, L: 'slide', off: [-0.03, 0.05, 0.0], fl: 'release', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
           { t: 1.09, gun: RACK, L: 'slide', fl: 'slide', stagger: [0, 0.12, 0.24, 0.36, 0.2], mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, stop: true },
           { t: 1.18, gun: RACK_PUSH, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: SLIDE_TRAVEL, stop: true },
           // held at the rear for a frame, then let go (the 'release' event): from here the recoil spring runs it home
@@ -4819,7 +4961,9 @@ float gloveHeight() {
           // them through it)
           { t: 1.21, gun: RACK_PUSH, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.006, 0.002, 0.008], fl: 'release', stagger: [0, 0.05, 0.1, 0.15, 0.2], mag: seat(0), rIdx: 1, rThumb: 0, ease: 'out' },
           { t: 1.25, gun: RACK_PUSH, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.02, 0.022, 0.04], fl: 'release', mag: seat(0), rIdx: 1, rThumb: 0 },
-          { t: 1.31, gun: RACK, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.06, -0.05, 0.06], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0 },
+          // back down the left side, outside the firing thumb, and onto the grip from the front left
+          { t: 1.31, gun: RACK, L: 'grip', off: [-0.095, 0.0, -0.015], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0 },
+          { t: 1.38, gun: LOW, L: 'grip', off: [-0.028, -0.006, -0.012], fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0 },
           { t: 1.43, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0 },
           { t: 1.58, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
         ];
@@ -4829,8 +4973,8 @@ float gloveHeight() {
         };
         this.fingerPoses = {
           relaxed: { index: [-0.55, -0.8, -0.45], middle: [-0.65, -0.9, -0.5], ring: [-0.7, -0.95, -0.5], pinky: [-0.75, -1.0, -0.5], thumb: [-0.05, -0.2, -0.15, 0, 0.35] },
-          holdMag: { index: [-0.1, -0.15, -0.1, 0.32], middle: [-1.0, -1.5, -0.8], ring: [-1.05, -1.5, -0.8], pinky: [-1.1, -1.45, -0.8], thumb: [-0.3, -0.25, -0.2, 0, 0.6] },
-          slap: { index: [-0.55, -0.8, -0.45], middle: [-0.6, -0.85, -0.45], ring: [-0.65, -0.85, -0.45], pinky: [-0.7, -0.9, -0.45], thumb: [-0.15, -0.15, -0.1, 0, 0.4] },
+          holdMag: { index: [-0.16, -0.15, -0.09, 0.32], middle: [-0.28, -1.05, -0.6], ring: [-0.95, -1.43, -0.79], pinky: [-1.1, -1.45, -0.8], thumb: [0.3, -0.15, -0.21, 0, 0.6] },
+          slap: { index: [-0.55, -0.8, -0.45], middle: [-0.6, -0.85, -0.45], ring: [-0.7, -0.85, -0.45], pinky: [-0.55, -0.89, -0.45], thumb: [-0.15, -0.15, -0.1, 0, 0.4] },
           // hook grip on the slide, each finger curled until its glove surface touches (tests/reload/slidefit.mjs, mode
           // hook, real glove surfaces): middle segments on the right flank -0.5..2.8 mm, tips -0.3..1.2 mm, thumb on
           // the firing thumb, palm heel resting on the firing thumb (16 mm off the slide's left flank)
@@ -4875,7 +5019,14 @@ float gloveHeight() {
       reloadHandTarget(key, slideNow, out) {
         const r = this._rl.inner, gun = this.gunGroup.matrixWorld;
         const L = key.L;
-        if (L === 'grip') return out.multiplyMatrices(gun, this.handRootL.matrix);
+        if (L === 'grip') {
+          out.multiplyMatrices(gun, this.handRootL.matrix);
+          if (key.off) { // gun-space waypoint offset (coming round the firing hand onto the grip)
+            r.v.fromArray(key.off).transformDirection(gun).multiplyScalar(Math.hypot(key.off[0], key.off[1], key.off[2]));
+            out.elements[12] += r.v.x; out.elements[13] += r.v.y; out.elements[14] += r.v.z;
+          }
+          return out;
+        }
         if (L === 'mag') {
           out.multiplyMatrices(this.reloadMagTarget(key, r.m2), this.magSocketInv[key.sock || 'hold']);
           if (key.off) { // gun-space offset (the palm drawn back before the slap)
@@ -5115,12 +5266,23 @@ float gloveHeight() {
           poseHand(this.handL, o);
         } else poseHand(this.handL, lerpPose(r.fingersL, poseOf(a.fl), poseOf(b.fl), e));
 
+        // Contact: while the hand travels free (not on the grip, not holding the magazine in the magwell) it is pushed
+        // out of the pistol and the firing hand instead of passing through; the push fades back when it clears
+        // (a grip key with a waypoint offset is free travel; holding the slide is a fitted contact, left alone)
+        const freeOf = (k) => (k.L !== 'grip' || !!k.off) && k.L !== 'mag' && k.fl !== 'slide';
+        const freeA = freeOf(a), freeB = freeOf(b);
+        const strength = freeA && freeB ? 1 : freeA ? 1 - e : freeB ? e : 0;
+        this.resolveSupportContact(strength, seg.h);
+
         // Magazine: rides in the support hand whenever the hand holds it, otherwise sits in the magwell
         if (a.mag === 'hidden' || b.mag === 'hidden') {
           this.magazine.visible = false;
         } else {
           this.magazine.visible = true;
-          if (b.L === 'mag' || (a.mag === 'hand' && b.mag === 'hand')) {
+          // on the seating path (both keys give a seat) the magazine follows that path, not the hand: the palm can leave
+          // it (the tap) or shift under it without dragging it out of the magwell
+          const onPath = typeof a.mag === 'object' && typeof b.mag === 'object';
+          if (!onPath && (b.L === 'mag' || (a.mag === 'hand' && b.mag === 'hand'))) {
             const sa = a.L === 'mag' ? (a.sock || 'hold') : 'hold', sb = b.L === 'mag' ? (b.sock || 'hold') : 'hold';
             if (sa === sb) {
               r.m.multiplyMatrices(this.handRootL.matrixWorld, this.magSockets[sa]);
