@@ -3484,6 +3484,16 @@
     const VIEW_LAYER = 1;
 
     // Easing for hand-authored motion (shapes the approach into a key)
+    // Reload realism (PROJECT.md 2-10 e): support-hand follow spring from the reference settle (7 % overshoot, ~0.1 s),
+    // finger follow rates (index .. thumb, rad/s), the free hand's wander and tremor at the measured hold amplitudes
+    // (noise in [-0.5, 0.5] has RMS ~0.2, so these give ~0.6 / 0.25 / 0.4 mm RMS sway and ~0.08 mm tremor), and the
+    // gun's drag toward a slide pull (m/s per m of slide travel).
+    // The free paths are themselves traced from the reference, so the spring only gets 13 % of the path's
+    // acceleration to lag on (HAND_FOLLOW_FEED feeds the rest forward): at most ~5 mm off the path instead of ~39 mm.
+    const HAND_FOLLOW_OMEGA = 41, HAND_FOLLOW_ZETA = 0.65, HAND_FOLLOW_FEED = 0.87;
+    const FINGER_FOLLOW_OMEGA = [52, 48, 45, 42, 56];
+    const HAND_WANDER = [0.003, 0.00125, 0.002], HAND_TREMOR = 0.0004;
+    const RELOAD_PULL_DRAG = 1.4;
     const RELOAD_EASE = {
       linear: (s) => s,
       inout: (s) => s * s * (3 - 2 * s),
@@ -4724,6 +4734,8 @@ float gloveHeight() {
         this.reloadStage = 0;
         this.reloadType = 'tactical';
         this.reloadFired = new Set();
+        this.reloadVarForce = null;
+        this.drawReloadVariation();
         this.droppedMags = [];
         this.fireCooldown = 0;
         this.flashTimer = 0;
@@ -4998,8 +5010,8 @@ float gloveHeight() {
           { t: 0.82, gun: T13, L: 'mag', sock: 'push', stop: true, fl: 'slap', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
           // the hand leaves the magazine out to the left, comes up beside the slide with the hook open and above it,
           // then settles over the top and closes (approaching from above: the open fingers clear the slide)
-          { t: 0.927, gun: T13, L: 'slide', off: [-0.09, -0.08, 0.0], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
-          { t: 1.04, gun: RACK, L: 'slide', off: [-0.03, 0.05, 0.0], fl: 'release', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
+          { t: 0.927, gun: T13, L: 'slide', off: [-0.095, -0.08, 0.0], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036 },
+          { t: 1.04, gun: RACK, L: 'slide', off: [-0.045, 0.05, 0.0], fl: 'release', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
           { t: 1.09, gun: RACK, L: 'slide', fl: 'slide', stagger: [0, 0.12, 0.24, 0.36, 0.2], mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, stop: true },
           { t: 1.18, gun: RACK_PUSH, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: SLIDE_TRAVEL, stop: true },
           // held at the rear for a frame, then let go (the 'release' event): from here the recoil spring runs it home
@@ -5069,7 +5081,8 @@ float gloveHeight() {
         if (L === 'grip') {
           out.multiplyMatrices(gun, this.handRootL.matrix);
           if (key.off) { // gun-space waypoint offset (coming round the firing hand onto the grip)
-            r.v.fromArray(key.off).transformDirection(gun).multiplyScalar(Math.hypot(key.off[0], key.off[1], key.off[2]));
+            const o = this.waypointOff(key);
+            r.v.fromArray(o).transformDirection(gun).multiplyScalar(Math.hypot(o[0], o[1], o[2]));
             out.elements[12] += r.v.x; out.elements[13] += r.v.y; out.elements[14] += r.v.z;
           }
           return out;
@@ -5090,7 +5103,7 @@ float gloveHeight() {
         }
         if (L === 'slide') {
           r.v.copy(this.slideGripPos).setZ(this.slideGripPos.z + (key.slideAt != null ? key.slideAt : slideNow));
-          if (key.off) r.v.x += key.off[0], r.v.y += key.off[1], r.v.z += key.off[2];
+          if (key.off) { const o = this.waypointOff(key); r.v.x += o[0]; r.v.y += o[1]; r.v.z += o[2]; }
           r.m.compose(r.v, this.slideGripQuat, r.s.set(1, 1, 1));
           return out.multiplyMatrices(gun, r.m);
         }
@@ -5125,6 +5138,25 @@ float gloveHeight() {
         this.reloadStage = 0;
         this.reloadType = this.ammo > 0 ? 'tactical' : 'empty';
         this.reloadFired.clear();
+        this.drawReloadVariation();
+      }
+
+      // No two reloads are the same: overall pace within +-4 % and every free waypoint (the hand in the air, not on
+      // the magazine, slide or grip) moved up to 2.5 mm per axis. Contacts stay where they are; the contact resolver
+      // keeps the moved waypoints out of the pistol. `reloadVarForce` (tests) replaces the draw.
+      drawReloadVariation() {
+        const f = this.reloadVarForce, rnd = () => Math.random() * 2 - 1;
+        this.reloadVar = { speed: f ? f.speed : 1 + 0.04 * rnd(), jitter: new Map(), j: f ? f.jitter : null, rnd };
+      }
+
+      // A free waypoint's gun-space offset with this reload's jitter (m)
+      waypointOff(key) {
+        const V = this.reloadVar;
+        let j = V.jitter.get(key);
+        if (!j) { j = V.j ? V.j.slice() : [0.0025 * V.rnd(), 0.0025 * V.rnd(), 0.0025 * V.rnd()]; V.jitter.set(key, j); }
+        const o = this._rl.inner.off || (this._rl.inner.off = [0, 0, 0]);
+        for (let i = 0; i < 3; i++) o[i] = key.off[i] + j[i];
+        return o;
       }
 
       reloadEvent(name, audio) {
@@ -5212,7 +5244,7 @@ float gloveHeight() {
       updateReload(dt, audio) {
         const r = this._rl;
         const tl = this.reloadTimelines[this.reloadType];
-        this.reloadTimer += dt;
+        this.reloadTimer += dt * this.reloadVar.speed;
         const T = this.reloadTimer;
         tl.events.forEach(([et, name], i) => {
           if (T >= et && !this.reloadFired.has(i)) {
@@ -5242,8 +5274,76 @@ float gloveHeight() {
         return hermite(get(keys, k, arg), get(keys, k + 1, arg), keyTangent(keys, k, get, arg), keyTangent(keys, k + 1, get, arg), seg.h, seg.s);
       }
 
+      // The free support hand is not bolted to its keyed path (reload only). In camera space it follows the path
+      // through a spring that also tracks the path's velocity, so it stays on the path while the motion is steady and
+      // only overshoots and settles where the path speeds up or stops (reference settle after a move: 7 % overshoot,
+      // ~0.1 s, so zeta 0.65 and omega 41 rad/s). Being in camera space, a jolt of the gun does not drag the free hand
+      // along rigidly. On top, the hand's own slow wander and a fine tremor at the measured hold amplitudes
+      // (PROJECT.md 2-10 e). `w` is how free the hand is: 0 on a contact (grip, magazine in the magwell, slide).
+      reloadHandDynamics(p, q, w, dt) {
+        const r = this._rl, L = r.lag || (r.lag = {
+          p: new THREE.Vector3(), v: new THREE.Vector3(), t: new THREE.Vector3(), tPrev: new THREE.Vector3(), vtPrev: new THREE.Vector3(),
+          q: new THREE.Quaternion(), qt: new THREE.Quaternion(), camQ: new THREE.Quaternion(), init: false
+        });
+        const cam = this.camera.matrixWorld;
+        r.inner.m.copy(cam).invert();
+        L.t.copy(p).applyMatrix4(r.inner.m);
+        this.camera.getWorldQuaternion(L.camQ);
+        L.qt.copy(L.camQ).invert().multiply(q);
+        if (!L.init || dt <= 0) {
+          L.p.copy(L.t); L.v.set(0, 0, 0); L.tPrev.copy(L.t); L.vtPrev.set(0, 0, 0); L.q.copy(L.qt); L.init = true;
+          return;
+        }
+        const W = HAND_FOLLOW_OMEGA, Z = HAND_FOLLOW_ZETA, n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
+        const vt = r.inner.mv.copy(L.t).sub(L.tPrev).divideScalar(dt);
+        const at = (L.at || (L.at = new THREE.Vector3())).copy(vt).sub(L.vtPrev).divideScalar(dt);
+        L.vtPrev.copy(vt);
+        for (let i = 0; i < n; i++) {
+          // the target moves through the frame too (held at its end it leaves a standing offset)
+          const f = (i + 1) / n;
+          for (const c of AXES) {
+            const tc = L.tPrev[c] + (L.t[c] - L.tPrev[c]) * f;
+            L.v[c] += (HAND_FOLLOW_FEED * at[c] + W * W * (tc - L.p[c]) + 2 * Z * W * (vt[c] - L.v[c])) * h;
+          }
+          L.p.addScaledVector(L.v, h);
+        }
+        L.tPrev.copy(L.t);
+        L.q.slerp(L.qt, 1 - Math.exp(-dt / 0.02));
+        if (w <= 0) return;
+        const t = this.now, nz = (speed, seed) => valueNoise2D(t * speed, seed) - 0.5;
+        const o = r.inner.ms.copy(L.t).lerp(L.p, w);
+        o.x += w * (nz(1.6, 41.3) * HAND_WANDER[0] + nz(9.3, 51.7) * HAND_TREMOR);
+        o.y += w * (nz(1.4, 43.9) * HAND_WANDER[1] + nz(10.1, 53.1) * HAND_TREMOR);
+        o.z += w * (nz(1.2, 47.1) * HAND_WANDER[2] + nz(8.7, 57.9) * HAND_TREMOR);
+        p.copy(o).applyMatrix4(cam);
+        q.copy(L.camQ).multiply(r.inner.mq.copy(L.qt).slerp(L.q, w));
+      }
+
+      // Fingers trail the hand a little (reload only): each joint follows its pose through a damped spring, the
+      // index quickest and the little finger slowest, so a change of grip ripples across the hand instead of all
+      // five snapping together. Held poses are reached exactly.
+      lagFingers(pose, dt) {
+        const r = this._rl, F = r.flag || (r.flag = { s: {}, v: {}, init: false, out: {} });
+        const names = ['index', 'middle', 'ring', 'pinky', 'thumb'];
+        if (!F.init) {
+          for (const n of names) { F.s[n] = (pose[n] || []).slice(); while (F.s[n].length < 5) F.s[n].push(0); F.v[n] = [0, 0, 0, 0, 0]; }
+          F.init = true;
+        }
+        const Z = 0.75, sub = Math.max(1, Math.ceil(dt / 0.004)), h = dt / sub;
+        names.forEach((n, i) => {
+          const W = FINGER_FOLLOW_OMEGA[i], A = pose[n] || [], S = F.s[n], V = F.v[n], o = F.out[n] || (F.out[n] = []);
+          for (let j = 0; j < 5; j++) {
+            const tgt = A[j] || 0;
+            for (let k = 0; k < sub; k++) { V[j] += (W * W * (tgt - S[j]) - 2 * Z * W * V[j]) * h; S[j] += V[j] * h; }
+            o[j] = S[j];
+          }
+        });
+        F.out.cup = pose.cup || 0;
+        return F.out;
+      }
+
       // Support hand, magazine, slide hold and finger poses for the current reload segment
-      applyReloadPose(seg) {
+      applyReloadPose(seg, dt = 1 / 60) {
         const r = this._rl;
         const lerpPose = (out, pa, pb, w) => {
           for (const n of ['index', 'middle', 'ring', 'pinky', 'thumb']) {
@@ -5267,6 +5367,8 @@ float gloveHeight() {
         poseHand(this.handR, fr);
 
         if (!seg) {
+          if (r.lag) r.lag.init = false;
+          if (r.flag) r.flag.init = false;
           this.leftHand.position.set(0, 0, 0);
           this.leftHand.quaternion.identity();
           poseHand(this.handL, this.grip.fingersL);
@@ -5297,6 +5399,15 @@ float gloveHeight() {
           r.pa[c] = hermite(r.P[1][c], r.P[2][c], m0, m1, seg.h, seg.s);
         }
         r.qa.slerp(r.qb, e);
+
+        // Contact: while the hand travels free (not on the grip, not holding the magazine in the magwell) it is pushed
+        // out of the pistol and the firing hand instead of passing through; the push fades back when it clears
+        // (a grip key with a waypoint offset is free travel; holding the slide is a fitted contact, left alone)
+        const freeOf = (k) => (k.L !== 'grip' || !!k.off) && k.L !== 'mag' && k.fl !== 'slide';
+        const freeA = freeOf(a), freeB = freeOf(b);
+        const strength = freeA && freeB ? 1 : freeA ? 1 - e : freeB ? e : 0;
+        this.reloadHandDynamics(r.pa, r.qa, strength, dt);
+
         r.m.compose(r.pa, r.qa, r.s.set(1, 1, 1));
         r.m.premultiply(r.gunInv).multiply(r.l0Inv);
         r.m.decompose(this.leftHand.position, this.leftHand.quaternion, r.s);
@@ -5310,15 +5421,22 @@ float gloveHeight() {
             for (let j = 0; j < 5; j++) out[j] = (A[j] || 0) + ((B[j] || 0) - (A[j] || 0)) * wi;
           });
           o.cup = 0;
-          poseHand(this.handL, o);
-        } else poseHand(this.handL, lerpPose(r.fingersL, poseOf(a.fl), poseOf(b.fl), e));
+          poseHand(this.handL, this.lagFingers(o, dt));
+        } else poseHand(this.handL, this.lagFingers(lerpPose(r.fingersL, poseOf(a.fl), poseOf(b.fl), e), dt));
 
-        // Contact: while the hand travels free (not on the grip, not holding the magazine in the magwell) it is pushed
-        // out of the pistol and the firing hand instead of passing through; the push fades back when it clears
-        // (a grip key with a waypoint offset is free travel; holding the slide is a fitted contact, left alone)
-        const freeOf = (k) => (k.L !== 'grip' || !!k.off) && k.L !== 'mag' && k.fl !== 'slide';
-        const freeA = freeOf(a), freeB = freeOf(b);
-        const strength = freeA && freeB ? 1 : freeA ? 1 - e : freeB ? e : 0;
+        // Pulling the slide drags the gun a little toward the pull through the right arm (the reaction the gun hand
+        // then pushes back against). Only here: the magazine phase follows the traced reference gun path, which
+        // already carries its reaction.
+        if (a.fl === 'slide' && b.fl === 'slide') {
+          const ds = this.slideOffset - (r.lastSlide ?? this.slideOffset);
+          r.dir = (r.dir || new THREE.Vector3()).set(0, 0, 1).transformDirection(this.gunGroup.matrixWorld);
+          this.camera.getWorldQuaternion(r.inner.q2);
+          r.dir.applyQuaternion(r.inner.q2.invert());
+          const I = this.inertia, c = RELOAD_PULL_DRAG * ds;
+          I.x.v += c * r.dir.x; I.y.v += c * r.dir.y; I.z.v += c * r.dir.z;
+        }
+        r.lastSlide = this.slideOffset;
+
         this.resolveSupportContact(strength, seg.h);
 
         // Magazine: rides in the support hand whenever the hand holds it, otherwise sits in the magwell
@@ -5634,7 +5752,7 @@ float gloveHeight() {
 
         // Hands, magazine and arms follow the posed gun
         this.pivot.updateWorldMatrix(true, true);
-        this.applyReloadPose(seg);
+        this.applyReloadPose(seg, dt);
         this.pivot.updateWorldMatrix(true, true);
         for (const arm of this.arms) this.solveArm(arm);
 
