@@ -6638,7 +6638,7 @@ float gloveHeight() {
         const frameDt = Math.min(this.clock.getDelta(), 0.05);
         // The simulation freezes while the pause screen is up; only the OSD clock keeps running
         const paused = !this.pauseOverlay.classList.contains('hidden');
-        const dt = paused || (this.dev && this.dev.frozen()) ? 0 : frameDt;
+        const dt = paused ? 0 : this.dev && this.dev.active ? this.dev.gameDt(frameDt) : frameDt;
         this.elapsed += dt;
         const t = this.elapsed;
 
@@ -6857,6 +6857,10 @@ float gloveHeight() {
         this.centre = new THREE.Vector3(0.01, -0.06, 0.03); // gun space, between the hands
         this.lastShot = -1e9;
         this.presets = { 1: [0, 5], 2: [180, 5], 3: [90, 5], 4: [-90, 5], 5: [180, 85], 6: [180, -85] };
+        // slow motion: [ slower, ] faster; . steps one 1/60 s frame (time stops after it)
+        this.speeds = [1, 0.5, 0.25, 0.1, 0.05];
+        this.speedIdx = 0;
+        this.stepOnce = false;
 
         this.hud = document.createElement('div');
         this.hud.style.cssText = 'position:fixed;left:10px;top:10px;z-index:99999;color:#fff;font:13px/1.5 monospace;background:rgba(0,0,0,.55);padding:8px 10px;pointer-events:none;white-space:pre;display:none';
@@ -6888,7 +6892,8 @@ float gloveHeight() {
         });
         pad.addEventListener('wheel', (e) => { S.dist = Math.max(0.04, Math.min(2, S.dist * Math.exp(e.deltaY * 0.001))); this.showHud(); e.preventDefault(); e.stopPropagation(); }, { passive: false });
         const mine = new Set(['Backquote', 'KeyC', 'KeyV', 'KeyG', 'KeyA', 'KeyR', 'KeyP', 'KeyF', 'Space', 'KeyL', 'KeyI', 'KeyK', 'KeyT',
-          'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'KeyW', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight']);
+          'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'KeyW', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight',
+          'BracketLeft', 'BracketRight', 'Period']);
         window.addEventListener('keydown', (e) => {
           if (e.code === 'Backquote') { this.active ? this.exit() : this.enter(); e.preventDefault(); e.stopImmediatePropagation(); return; }
           if (!this.active || !mine.has(e.code)) return;
@@ -6904,6 +6909,9 @@ float gloveHeight() {
           else if (c === 'KeyI') S.inf = !S.inf;
           else if (c === 'KeyK') { S.hold = !S.hold; this.grab(); }
           else if (c === 'KeyT') this.run = !this.run;
+          else if (c === 'BracketLeft') this.speedIdx = Math.min(this.speeds.length - 1, this.speedIdx + 1);
+          else if (c === 'BracketRight') this.speedIdx = Math.max(0, this.speedIdx - 1);
+          else if (c === 'Period') { this.run = false; this.stepOnce = true; }
           else if (c.startsWith('Digit')) { [S.yaw, S.pitch] = this.presets[c.slice(5)]; S.pan.set(0, 0, 0); }
           this.showHud(); e.preventDefault(); e.stopImmediatePropagation();
         }, true);
@@ -6941,6 +6949,12 @@ float gloveHeight() {
 
       frozen() { return this.active && !this.run; }
 
+      // simulation step while the dev view is up: stopped, one stepped frame, or slowed down
+      gameDt(frameDt) {
+        if (this.stepOnce) { this.stepOnce = false; return 1 / 60; }
+        return this.run ? frameDt * this.speeds[this.speedIdx] : 0;
+      }
+
       fire() {
         const g = this.g, w = g.weapon;
         if (this.S.inf && w.ammo <= 0 && !w.reloading) w.ammo = w.magSize + 1;
@@ -6963,7 +6977,9 @@ float gloveHeight() {
           `C: 색칠 손 ${S.colour ? 'ON' : 'off'}   V: 게임 카메라 ${S.gameView ? 'ON' : 'off'}   G: 총 ${S.gun ? 'ON' : 'off'}   A: ${w.aiming ? '조준' : '낮은 자세'}\n` +
           `1 앞  2 뒤  3 오른쪽  4 왼쪽  5 위  6 아래   R: 처음 시점   P: 시점 값 출력(콘솔)\n` +
           `F/Space: 발사   L: 재장전   I: 무한 탄약 ${S.inf ? 'ON' : 'off'}   K: 카메라 ${S.hold ? '발사 때 멈춤' : '총에 붙음'}   탄약 ${w.ammo}\n` +
-          `T: 시간 ${this.run ? '흐름' : '멈춤'}   yaw ${S.yaw.toFixed(0)}  pitch ${S.pitch.toFixed(0)}  거리 ${(S.dist * 100).toFixed(1)}cm`;
+          `T: 시간 ${this.run ? '흐름' : '멈춤'}   [ ]: 속도 x${this.speeds[this.speedIdx]}   . : 한 프레임   재장전 ${w.reloading ? w.reloadTimer.toFixed(3) + 's' : '-'}
+` +
+          `yaw ${S.yaw.toFixed(0)}  pitch ${S.pitch.toFixed(0)}  거리 ${(S.dist * 100).toFixed(1)}cm`;
       }
 
       // called instead of the game's final draw; returns false to let the game draw (inactive or game camera view)
