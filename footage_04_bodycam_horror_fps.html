@@ -3860,7 +3860,7 @@
         fingers[name] = [j0, j1, j2];
       }
       const t0 = bone(root, -0.024, -0.006, -0.020, -0.30, 0.62, -0.55); // thumb base: forward, outward, toward the palm
-      const t1 = bone(t0, 0, 0, -0.040);
+      const t1 = bone(t0, 0, 0, -0.046); // thumb metacarpal: 46 mm, the adult proportion (was 40: the fist's thumb fell short of the fingers' middle joints)
       const t2 = bone(t1, 0, 0, -0.031);
       fingers.thumb = [t0, t1, t2];
       return { root, bones, fingers, mc, wrist };
@@ -3976,7 +3976,7 @@
         add('f:thumb', t1, GLOVE, roundCone(tp[1], tp[2], 0.0098, 0.0088, yAxisOf(t1), 0.86), boxAround(tp.slice(1, 3), 0.013));
         add('f:thumb', t2, GLOVE, roundCone(tp[2], tp[3], 0.0088, 0.0074, yAxisOf(t2), 0.86), boxAround(tp.slice(2, 4), 0.012));
         const tl = prims.slice(-3);
-        [[0.040, 0.0150], [0.031, 0.0098], [0.023, 0.0088]].forEach(([len, r], k) => { tl[k].len = len; tl[k].r = r; tl[k].tip = k === 2; });
+        [[0.046, 0.0150], [0.031, 0.0098], [0.023, 0.0088]].forEach(([len, r], k) => { tl[k].len = len; tl[k].r = r; tl[k].tip = k === 2; });
       }
 
       // ---- field: palm parts blend smoothly; each finger blends with the palm but never with its neighbours ----
@@ -4249,6 +4249,56 @@ float gloveHeight() {
         b.rotation.x = b.userData.base.x + (v[5] || 0) + c[0] * cup;
         b.rotation.z = b.userData.base.z + (v[6] || 0) + c[1] * cup;
       }
+    }
+
+    // ---- Finger coupling (RIG_PLAN.md R2a): a few drive values per finger -> the full joint pose poseHand takes ----
+    // drive: { finger: [knuckle, middle, spread, tip?], thumb: [oppose, flex, wrap, tip?], cup? }
+    //   knuckle / middle: flex of the base (MCP) and middle (PIP) joints as a fraction of their range (1 = full fist,
+    //   negative = bent back). Two separate drives because they are separate in a real hand: the hook (base straight,
+    //   middle and tip curled; Hand Test 6-7 s) is knuckle 0, middle 1.
+    //   tip: left out, the tip joint (DIP) follows the middle one at 2/3 (the deep flexor curls both); given, it
+    //   overrides that, in radians of flex.
+    //   spread: -1 together .. 0 rest .. 1 spread wide. The room to spread closes as the base joint flexes (the side
+    //   ligaments tighten), and the flexed fingers converge toward the thumb's base (the scaphoid), so a fist is closed.
+    //   thumb: its base joint (CMC) moves two ways. oppose 0..1 swings it across the palm toward the little finger
+    //   (pad to pad, Hand Test 3-4 s); wrap 0..1 folds it down over the curled fingers (the fist's thumb across the
+    //   index and middle fingers' middle bones, Hand Test 2 s). flex curls its two outer joints together, the tip as
+    //   much as the middle one (as in the fitted fist) unless tip (radians of flex) is given.
+    //   cup: left out, the palm's arch follows the ring and little fingers' base flex.
+    // Every joint stops at its limit. Game poses still go to poseHand directly (they move to drives in R6).
+    const COUPLE = {
+      mcpMax: { index: 1.50, middle: 1.55, ring: 1.60, pinky: 1.65 }, // ulnar fingers flex further at the knuckle
+      mcpBack: -0.40, pipMax: 1.88, pipBack: -0.05, dipMax: 1.35, dipBack: -0.25, dipFollow: 2 / 3,
+      spread: { index: 0.22, middle: 0.05, ring: -0.12, pinky: -0.26 },  // added yaw at spread 1 (the old 벌리기 shape)
+      converge: { index: 0, middle: 0.03, ring: 0.07, pinky: 0.13 },      // absolute yaw at full base flex
+      thumbOppose: [-0.48, -1.21, 0.79],   // thumb base (flex, yaw, roll) at oppose 1: across to the little finger
+      thumbOpposeTip: [0.01, 0.4],         // middle, tip at oppose 1 (pad-to-pad, the tip slightly back)
+      // thumb base (flex, yaw, roll) at wrap 1: fitted on the fist (tests/hand/thumbfit.mjs) so the thumb's tip bone
+      // lies across the middle finger's middle bone and its middle bone against the index's, on their backs, at right
+      // angles to them and through nothing; kept after the thumb grew to 46 mm because, set beside the reference fist
+      // photo, it crosses the index and middle fingers where the photo's thumb does (refits pulled it up the side)
+      thumbWrap: [-0.472, -0.077, 1.703],
+      thumbFlex: [0.95, 0.95], thumbMid: [-1.0, 0.1], thumbTip: [-1.4, 0.45]
+    };
+    function coupleHand(drive) {
+      const C = COUPLE, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), out = {};
+      for (const n of ['index', 'middle', 'ring', 'pinky']) {
+        const [m = 0, p = 0, s = 0, tip] = drive[n] || [];
+        const mcp = clamp(m * C.mcpMax[n], C.mcpBack, C.mcpMax[n]);
+        const pip = clamp(p * C.pipMax, C.pipBack, C.pipMax);
+        const dip = clamp(tip ?? pip * C.dipFollow, C.dipBack, C.dipMax);
+        const rest = GLOVE_FINGERS[n].splay, f = clamp(mcp / C.mcpMax[n], 0, 1);
+        const free = s >= 0 ? s * C.spread[n] : -s * -rest;              // spread out, or close to parallel
+        const yaw = free * (1 - f) + (C.converge[n] - rest) * f;
+        out[n] = [-mcp, -pip, -dip, yaw];
+      }
+      const [o = 0, fl = 0, wr = 0, tip] = drive.thumb || [];
+      const O = C.thumbOppose, T = C.thumbOpposeTip, W = C.thumbWrap;
+      out.thumb = [O[0] * o + W[0] * wr, clamp(T[0] * o - C.thumbFlex[0] * fl, ...C.thumbMid),
+        clamp(tip !== undefined ? -tip : T[1] * o - C.thumbFlex[1] * fl, ...C.thumbTip), O[1] * o + W[1] * wr, O[2] * o + W[2] * wr];
+      const fr = (n) => clamp((drive[n] || [])[0] || 0, 0, 1);
+      out.cup = drive.cup ?? (fr('ring') + fr('pinky')) / 2;
+      return out;
     }
 
     // Orientation of a hand from its knuckle line (index -> pinky) and the back-of-hand direction
@@ -6995,18 +7045,28 @@ float gloveHeight() {
         this.mirror = false;
         this.applyScale();
         this.centre = new THREE.Vector3(0, -0.005, -0.095); // between the palm and the finger roots (hand space)
-        // presets: open / fist / spread are bench shapes; the rest are the game's own poses
+        // presets: the bench shapes are drives through the finger coupling (coupleHand, R2a); the game's own poses
+        // (편하게 and after) are raw joint values, untouched until R6
         const fp = w.fingerPoses;
-        this.presets = {
+        const all = (v) => ({ index: v, middle: v, ring: v, pinky: v });
+        this.drives = {
           '펴기': {},
-          '주먹': { index: [-1.45, -1.65, -1.05], middle: [-1.45, -1.7, -1.05], ring: [-1.45, -1.7, -1.05], pinky: [-1.45, -1.65, -1.0], thumb: [0.35, -0.55, -0.75, 0, 0.6], cup: 1 },
-          '벌리기': { index: [0, 0, 0, 0.22], middle: [0, 0, 0, 0.05], ring: [0, 0, 0, -0.12], pinky: [0, 0, 0, -0.26], thumb: [-0.25, 0.1, 0, 0.25, 0] },
+          '주먹': { ...all([0.95, 1, 0]), thumb: [0, 1.003, 1] },
+          '벌리기': { ...all([0, 0, 1]), thumb: [-0.2, 0, 0] },
+          '갈고리': { ...all([-0.1, 1, 0]), thumb: [0.1, 0.3, 0] },          // Hand Test 6-7 s: the base joints a little back
+          // Hand Test 8-10 s: a little more curl from index to little finger, slightly apart
+          '힘 뺀 자세': { index: [0.15, 0.25, 0.3], middle: [0.2, 0.32, 0.3], ring: [0.25, 0.42, 0.35], pinky: [0.3, 0.5, 0.4], thumb: [0.15, 0.2, 0] },
           '아치': { cup: 1 },
-          // thumb across the palm to the little finger (pads ~10 mm apart: searched on the thumb base's three angles)
-          '엄지 맞섬': { pinky: [-0.75, -0.7, -0.35], ring: [-0.3, -0.3, -0.15], thumb: [-0.48, 0.01, 0.4, -1.21, 0.79], cup: 1 },
+          // thumb across the palm to the little finger (Hand Test 3-4 s)
+          '엄지 맞섬': { pinky: [0.45, 0.37, 0, 0.35], ring: [0.2, 0.16, 0], thumb: [1, 0, 0], cup: 1 }
+        };
+        this.presets = {};
+        for (const [k, d] of Object.entries(this.drives)) this.presets[k] = coupleHand(d);
+        Object.assign(this.presets, {
           '편하게': fp.relaxed, '권총 왼손': w.grip.fingersL, '권총 오른손': w.grip.fingersR,
           '탄창 쥐기': fp.holdMag, '손바닥 치기': fp.slap, '슬라이드': fp.slide
-        };
+        });
+        this.drive = this.copyDrive({});   // the coupling sliders' values (the pose follows them when they move)
         this.pose = this.copyPose({});
         this.play = null;            // { from, to, dur, t0 } while playing A -> B -> A
         this.rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType });
@@ -7121,8 +7181,30 @@ float gloveHeight() {
         return o;
       }
 
+      // drives (coupleHand): fingers [knuckle, middle, spread, tip?], thumb [oppose, flex, wrap, tip?], cup? (left
+      // out = follows the coupling)
+      copyDrive(src) {
+        const o = {};
+        for (const n of BENCH_FINGERS) { const a = src[n] || []; o[n] = [a[0] || 0, a[1] || 0, a[2] || 0]; if (a[3] !== undefined) o[n][3] = a[3]; }
+        if (src.cup !== undefined) o.cup = src.cup;
+        return o;
+      }
+      // blend two drives: the coupling then holds all the way through the move (a tip or cup given on one side only
+      // blends from the value the coupling gives on the other)
+      blendDrive(a, b, w) {
+        const A = this.copyDrive(a), B = this.copyDrive(b), o = this.copyDrive({}), lerp = (x, y) => x + (y - x) * w;
+        const tipOf = (D, n) => -coupleHand(D)[n][2];   // tip flex, given or coupled
+        for (const n of BENCH_FINGERS) {
+          for (let i = 0; i < 3; i++) o[n][i] = lerp(A[n][i], B[n][i]);
+          if (A[n][3] !== undefined || B[n][3] !== undefined) o[n][3] = lerp(tipOf(A, n), tipOf(B, n));
+        }
+        if (A.cup !== undefined || B.cup !== undefined) o.cup = lerp(coupleHand(A).cup, coupleHand(B).cup);
+        return o;
+      }
+
       setPose(p) { this.pose = this.copyPose(p); this.syncSliders(); }
-      preset(name) { this.play = null; this.setPose(this.presets[name]); this.updatePlayBtn(); }
+      setDrive(d) { this.drive = this.copyDrive(d); this.pose = this.copyPose(coupleHand(this.drive)); this.syncSliders(); }
+      preset(name) { this.play = null; if (this.drives[name]) this.setDrive(this.drives[name]); else this.setPose(this.presets[name]); this.updatePlayBtn(); }
       startPlay(from, to, dur = 0.6) { this.play = { from, to, dur, t0: performance.now() }; this.updatePlayBtn(); }
 
       buildPanel() {
@@ -7134,7 +7216,7 @@ float gloveHeight() {
         row('자세');
         const pre = document.createElement('div'); P.append(pre);
         for (const name of Object.keys(this.presets)) btn(name, () => this.preset(name), pre);
-        row('재생 (A → B → A, 지금 게임과 같은 섞기)');
+        row('재생 (A → B → A. 둘 다 연동 자세면 연동 값끼리 섞음, 아니면 지금 게임과 같은 섞기)');
         const sel = () => { const s = document.createElement('select'); s.style.cssText = 'font:12px monospace;margin:2px'; for (const n of Object.keys(this.presets)) s.append(new Option(n, n)); P.append(s); return s; };
         this.selA = sel(); this.selB = sel(); this.selB.value = '주먹';
         const dur = document.createElement('input'); dur.type = 'number'; dur.min = '0.1'; dur.step = '0.1'; dur.value = '0.6'; dur.style.cssText = 'width:48px;margin:2px;font:12px monospace'; P.append(dur, document.createTextNode('초'));
@@ -7162,6 +7244,16 @@ float gloveHeight() {
           this.sliders.push(() => { r.value = get(); v.textContent = (+get()).toFixed(2); });
         };
         const NAMES = { index: '검지', middle: '중지', ring: '약지', pinky: '새끼', thumb: '엄지' };
+        // coupling drives (R2a): moving one recomputes every joint below through coupleHand
+        row('연동 (밑마디·가운데 굽힘 비율, 벌림 / 엄지 맞섬·굽힘·감싸기)');
+        const dslider = (label, n, i, min, max) => slider(label, () => this.drive[n][i] ?? 0, (x) => {
+          this.drive[n][i] = x; this.pose = this.copyPose(coupleHand(this.drive)); this.syncSliders();
+        }, min, max);
+        for (const n of BENCH_FINGERS) {
+          if (n === 'thumb') { dslider('엄지 맞섬', n, 0, -0.5, 1.2); dslider('엄지 굽힘', n, 1, -0.2, 1.2); dslider('엄지 감싸기', n, 2, 0, 1.2); continue; }
+          dslider(`${NAMES[n]} 밑`, n, 0, -0.3, 1.1); dslider(`${NAMES[n]} 가운데`, n, 1, -0.1, 1.1); dslider(`${NAMES[n]} 벌림`, n, 2, -1, 1);
+        }
+        row('관절 값 (원래 값, 직접 고치면 연동을 벗어남)');
         for (const n of BENCH_FINGERS) {
           row(NAMES[n]);
           BENCH_JOINTS.forEach((j, i) => { if (i < 5 || n !== 'thumb') slider(j, () => this.pose[n][i], (x) => { this.pose[n][i] = x; }, i < 3 ? -2 : -1, 1); });
@@ -7184,7 +7276,9 @@ float gloveHeight() {
         if (this.play) {
           const P = this.play, u = ((performance.now() - P.t0) / 1000 / P.dur) % 2;
           const w = u < 1 ? u : 2 - u;
-          this.pose = this.blend(this.presets[P.from], this.presets[P.to], w);
+          const DA = this.drives[P.from], DB = this.drives[P.to];
+          if (DA && DB) { this.drive = this.blendDrive(DA, DB, w); this.pose = this.copyPose(coupleHand(this.drive)); }
+          else this.pose = this.blend(this.presets[P.from], this.presets[P.to], w);
           if (performance.now() % 250 < 20) this.syncSliders();
         }
         poseHand(this.hand, this.pose);

@@ -71,17 +71,19 @@ const sheet = (list0, cols, out, w = 320) => { const list = list0.map(([f, t]) =
 sheet(cells, 6, 'poses.png');
 console.log('[bench] poses.png');
 
-// 2. moves: A -> B -> A at real speed, the game's blend (every joint at the same rate)
+// 2. moves: A -> B -> A at real speed. Two coupled poses (bench drives) blend their drives through the coupling; any
+// other pair blends every joint at the same rate, as the game does today
 for (const [A, Bn, dur] of plan.moves) {
   for (const v of plan.views) {
     const n = Math.round(dur * 60), frames = [];
     for (let i = 0; i <= 2 * n; i++) {
       const u = i / n, w = u < 1 ? u : 2 - u;
-      await page.evaluate(([a, b, w, view]) => {
-        const d = window.__game.dev, B = d.bench;
-        B.play = null; B.pose = B.blend(a, b, w);
+      await page.evaluate(([A, Bn, w, view]) => {
+        const d = window.__game.dev, B = d.bench, DA = B.drives[A], DB = B.drives[Bn];
+        B.play = null;
+        if (DA && DB) B.setDrive(B.blendDrive(DA, DB, w)); else B.pose = B.blend(B.presets[A], B.presets[Bn], w);
         [B.S.yaw, B.S.pitch] = d.benchViews[view]; B.S.pan.set(0, 0, 0);
-      }, [presets[A], presets[Bn], w, v]);
+      }, [A, Bn, w, v]);
       const f = `${OUT}/tmp/m_${i}.png`;
       await shot(f);
       frames.push(f);
