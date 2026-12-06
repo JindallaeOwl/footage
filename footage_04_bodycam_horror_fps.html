@@ -6918,6 +6918,242 @@ float gloveHeight() {
       }
     }
 
+    // ---- Hand bench (dev view, H): one glove hand alone on grey, orbit, pose sliders, presets and a pose-to-pose
+    // play (RIG_PLAN.md R1a). The play blends every joint at the same rate, exactly as the game does today (lerpPose),
+    // so the bench shows the current hand's problems as they are. Views: wireframe and X-ray (the glove see-through, the
+    // skeleton and joint balls on top). A gizmo (TransformControls, loaded only when the bench opens) turns one joint at a
+    // time, on the axes the rig gives that joint, and writes it back into the pose. Tests drive it through dev.bench
+    // (tests/hand/bench.mjs).
+    const BENCH_FINGERS = ['index', 'middle', 'ring', 'pinky', 'thumb'];
+    const BENCH_JOINTS = ['밑마디', '가운데', '끝마디', '벌림', '비틀기'];
+    class HandBench {
+      constructor(dev) {
+        this.dev = dev;
+        const w = dev.g.weapon;
+        this.on = false;
+        this.S = { yaw: -40, pitch: 35, dist: 0.42, pan: new THREE.Vector3() };
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x6a6f72);
+        const hemi = new THREE.HemisphereLight(0xffffff, 0x666666, 2.4);
+        this.key = new THREE.DirectionalLight(0xffffff, 1.4);
+        const fill = new THREE.DirectionalLight(0xffffff, 0.9); // from below, so the palm side reads too
+        fill.position.set(-0.3, -1, 0.2);
+        this.scene.add(hemi, this.key, this.key.target, fill);
+        this.hand = buildGloveHand(w.handR.mesh.material);
+        this.root = new THREE.Group();              // scale (mirror for the left hand) below the root, as in the game
+        this.root.add(this.hand.mesh);
+        this.scene.add(this.root);
+        this.mirror = false;
+        this.applyScale();
+        this.centre = new THREE.Vector3(0, -0.005, -0.095); // between the palm and the finger roots (hand space)
+        // presets: open / fist / spread are bench shapes; the rest are the game's own poses
+        const fp = w.fingerPoses;
+        this.presets = {
+          '펴기': {},
+          '주먹': { index: [-1.45, -1.65, -1.05], middle: [-1.45, -1.7, -1.05], ring: [-1.45, -1.7, -1.05], pinky: [-1.45, -1.65, -1.0], thumb: [0.35, -0.55, -0.75, 0, 0.6], cup: 0.18 },
+          '벌리기': { index: [0, 0, 0, 0.22], middle: [0, 0, 0, 0.05], ring: [0, 0, 0, -0.12], pinky: [0, 0, 0, -0.26], thumb: [-0.25, 0.1, 0, 0.25, 0] },
+          '편하게': fp.relaxed, '권총 왼손': w.grip.fingersL, '권총 오른손': w.grip.fingersR,
+          '탄창 쥐기': fp.holdMag, '손바닥 치기': fp.slap, '슬라이드': fp.slide
+        };
+        this.pose = this.copyPose({});
+        this.play = null;            // { from, to, dur, t0 } while playing A -> B -> A
+        this.rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType });
+        this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.rt.texture, depthTest: false, depthWrite: false }));
+        this.quadScene = new THREE.Scene(); this.quadScene.add(this.quad);
+        this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+        // views: 'solid' | 'wire' | 'xray' (bench-only materials; the game's glove material is left alone)
+        this.view = 'solid';
+        this.wireMat = new THREE.MeshBasicMaterial({ color: 0x15181b, wireframe: true, transparent: true, opacity: 0.45, depthWrite: false }); // ~17k vertices: dark, see-through lines so the shape still reads
+        this.xrayMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.8, transparent: true, opacity: 0.22, depthWrite: false });
+        this.skel = new THREE.SkeletonHelper(this.hand.mesh);
+        this.skel.material.depthTest = false; this.skel.material.transparent = true; this.skel.renderOrder = 10;
+        this.skel.visible = false;
+        this.scene.add(this.skel);
+        // selectable joints: every finger joint and the palm cup, with the axes the rig turns them on
+        // (finger base: flex x, splay y, roll z; middle and tip: flex x only; cup: z only)
+        this.joints = [];
+        const NAMES = { index: '검지', middle: '중지', ring: '약지', pinky: '새끼', thumb: '엄지' };
+        for (const n of BENCH_FINGERS) this.hand.fingers[n].forEach((b, k) => this.joints.push({ label: `${NAMES[n]} ${BENCH_JOINTS[k]}`, bone: b, finger: n, k }));
+        if (this.hand.cup) this.joints.push({ label: '손바닥 cup', bone: this.hand.cup, cup: true });
+        const ballGeo = new THREE.SphereGeometry(0.0032, 12, 8);
+        this.balls = this.joints.map((j, i) => {
+          const m = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: 0xffc040, depthTest: false, transparent: true }));
+          m.renderOrder = 11; m.visible = false; m.userData.joint = i;
+          this.scene.add(m);
+          return m;
+        });
+        this.sel = -1;
+        this.tc = null;
+        this.loadGizmo();
+        this.buildPanel();
+      }
+
+      async loadGizmo() {
+        const { TransformControls } = await import('three/addons/controls/TransformControls.js');
+        const tc = this.tc = new TransformControls(this.dev.cam, this.dev.pad);
+        tc.setMode('rotate');
+        tc.setSpace('local');
+        tc.setSize(0.7);
+        tc.visible = false;
+        tc.addEventListener('dragging-changed', (e) => { this.gizmoDrag = e.value; if (e.value) { this.play = null; this.updatePlayBtn(); } });
+        tc.addEventListener('objectChange', () => this.readJoint());
+        this.scene.add(tc);
+        if (this.sel >= 0) this.select(this.sel);
+      }
+
+      // pick a joint for the gizmo (-1: none)
+      select(i) {
+        this.sel = i;
+        if (this.jointSel) this.jointSel.value = String(i);
+        this.balls.forEach((b, k) => b.material.color.setHex(k === i ? 0xff4040 : 0xffc040));
+        if (!this.tc) return;
+        if (i < 0) { this.tc.detach(); this.tc.visible = false; return; }
+        const j = this.joints[i];
+        this.tc.attach(j.bone);
+        this.tc.visible = true;
+        this.tc.showX = !j.cup; this.tc.showY = !j.cup && j.k === 0; this.tc.showZ = !!j.cup || j.k === 0;
+      }
+
+      // the gizmo turned a bone: write it back into the pose (rotation minus the rest angle)
+      readJoint() {
+        const j = this.joints[this.sel];
+        if (!j) return;
+        const r = j.bone.rotation, b = j.bone.userData.base;
+        if (j.cup) this.pose.cup = -r.z;
+        else {
+          const P = this.pose[j.finger];
+          P[j.k] = r.x - b.x;
+          if (j.k === 0) { P[3] = r.y - b.y; P[4] = r.z - b.z; }
+        }
+        this.syncSliders();
+      }
+
+      setView(v) { this.view = v; if (this.viewBtns) for (const [k, b] of Object.entries(this.viewBtns)) b.style.outline = k === v ? '2px solid #ffc040' : ''; }
+
+      // click on a joint ball (X-ray / wireframe views) selects it; returns true if one was hit
+      pick(clientX, clientY) {
+        if (this.view === 'solid') return false;
+        const r = this.dev.g.renderer.domElement.getBoundingClientRect();
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.dev.cam);
+        let best = -1, bd = 0.006;
+        this.balls.forEach((b, i) => { const d = ray.ray.distanceToPoint(b.position); if (d < bd) { bd = d; best = i; } });
+        if (best >= 0) { this.select(best); return true; }
+        return false;
+      }
+
+      applyScale() { this.root.scale.set(this.mirror ? -HAND_SCALE : HAND_SCALE, HAND_SCALE, HAND_SCALE); }
+
+      // full pose object (every finger 5 values, plus cup) from a partial one
+      copyPose(src) {
+        const o = {};
+        for (const n of BENCH_FINGERS) { o[n] = [0, 0, 0, 0, 0]; const a = src[n] || []; for (let i = 0; i < 5; i++) o[n][i] = a[i] || 0; }
+        o.cup = src.cup || 0;
+        return o;
+      }
+
+      // the game's blend today: every joint of every finger at the same rate (lerpPose)
+      blend(a, b, w) {
+        const A = this.copyPose(a), B = this.copyPose(b), o = this.copyPose({});
+        for (const n of BENCH_FINGERS) for (let i = 0; i < 5; i++) o[n][i] = A[n][i] + (B[n][i] - A[n][i]) * w;
+        o.cup = A.cup + (B.cup - A.cup) * w;
+        return o;
+      }
+
+      setPose(p) { this.pose = this.copyPose(p); this.syncSliders(); }
+      preset(name) { this.play = null; this.setPose(this.presets[name]); this.updatePlayBtn(); }
+      startPlay(from, to, dur = 0.6) { this.play = { from, to, dur, t0: performance.now() }; this.updatePlayBtn(); }
+
+      buildPanel() {
+        const P = this.panel = document.createElement('div');
+        P.style.cssText = 'position:fixed;right:0;top:0;bottom:0;width:330px;z-index:100000;overflow-y:auto;color:#fff;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:8px 10px;display:none';
+        for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'wheel', 'contextmenu']) P.addEventListener(t, (e) => e.stopPropagation());
+        const btn = (label, fn, parent = P) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'margin:2px;font:12px monospace;padding:2px 6px'; b.onclick = fn; parent.append(b); return b; };
+        const row = (text) => { const d = document.createElement('div'); d.style.cssText = 'margin-top:8px;color:#ccc'; d.textContent = text; P.append(d); return d; };
+        row('자세');
+        const pre = document.createElement('div'); P.append(pre);
+        for (const name of Object.keys(this.presets)) btn(name, () => this.preset(name), pre);
+        row('재생 (A → B → A, 지금 게임과 같은 섞기)');
+        const sel = () => { const s = document.createElement('select'); s.style.cssText = 'font:12px monospace;margin:2px'; for (const n of Object.keys(this.presets)) s.append(new Option(n, n)); P.append(s); return s; };
+        this.selA = sel(); this.selB = sel(); this.selB.value = '주먹';
+        const dur = document.createElement('input'); dur.type = 'number'; dur.min = '0.1'; dur.step = '0.1'; dur.value = '0.6'; dur.style.cssText = 'width:48px;margin:2px;font:12px monospace'; P.append(dur, document.createTextNode('초'));
+        this.playBtn = btn('재생', () => { if (this.play) { this.play = null; this.updatePlayBtn(); } else this.startPlay(this.selA.value, this.selB.value, Math.max(0.1, +dur.value || 0.6)); });
+        btn('왼손 / 오른손', () => { this.mirror = !this.mirror; this.applyScale(); });
+        row('보기 (Z 와이어프레임, X X-ray)');
+        const vrow = document.createElement('div'); P.append(vrow);
+        this.viewBtns = { solid: btn('장갑', () => this.setView('solid'), vrow), wire: btn('와이어프레임', () => this.setView('wire'), vrow), xray: btn('X-ray', () => this.setView('xray'), vrow) };
+        row('관절 돌리기 (기즈모, X-ray에서 관절 공 클릭으로도 고름)');
+        const js = this.jointSel = document.createElement('select'); js.style.cssText = 'font:12px monospace;margin:2px;max-width:200px';
+        js.append(new Option('(없음)', '-1'));
+        this.joints.forEach((j, i) => js.append(new Option(j.label, String(i))));
+        js.onchange = () => this.select(+js.value);
+        P.append(js);
+        btn('관절 풀기', () => this.select(-1));
+        btn('값 출력(콘솔)', () => console.log('[hand bench] ' + JSON.stringify(this.pose)));
+        this.sliders = [];
+        const slider = (label, get, set, min, max) => {
+          const d = document.createElement('div'); d.style.cssText = 'display:flex;align-items:center;gap:4px';
+          const l = document.createElement('span'); l.style.cssText = 'width:62px'; l.textContent = label;
+          const r = document.createElement('input'); r.type = 'range'; r.min = min; r.max = max; r.step = '0.01'; r.style.cssText = 'flex:1';
+          const v = document.createElement('span'); v.style.cssText = 'width:42px;text-align:right';
+          r.oninput = () => { this.play = null; this.updatePlayBtn(); set(+r.value); v.textContent = (+r.value).toFixed(2); };
+          d.append(l, r, v); P.append(d);
+          this.sliders.push(() => { r.value = get(); v.textContent = (+get()).toFixed(2); });
+        };
+        const NAMES = { index: '검지', middle: '중지', ring: '약지', pinky: '새끼', thumb: '엄지' };
+        for (const n of BENCH_FINGERS) {
+          row(NAMES[n]);
+          BENCH_JOINTS.forEach((j, i) => slider(j, () => this.pose[n][i], (x) => { this.pose[n][i] = x; }, i < 3 ? -2 : -1, i < 3 ? 1 : 1));
+        }
+        row('손바닥');
+        slider('cup', () => this.pose.cup, (x) => { this.pose.cup = x; }, -0.3, 0.6);
+        document.body.append(P);
+        this.syncSliders();
+        this.setView(this.view);
+      }
+
+      syncSliders() { if (this.sliders) for (const f of this.sliders) f(); }
+      updatePlayBtn() { if (this.playBtn) this.playBtn.textContent = this.play ? '멈춤' : '재생'; }
+      show(on) {
+        this.on = on; this.panel.style.display = on ? 'block' : 'none';
+        if (this.tc) this.tc.enabled = on;
+      }
+
+      draw(r, cam, colour) {
+        if (this.play) {
+          const P = this.play, u = ((performance.now() - P.t0) / 1000 / P.dur) % 2;
+          const w = u < 1 ? u : 2 - u;
+          this.pose = this.blend(this.presets[P.from], this.presets[P.to], w);
+          if (performance.now() % 250 < 20) this.syncSliders();
+        }
+        poseHand(this.hand, this.pose);
+        const v = this.view;
+        this.hand.mesh.material = v === 'wire' ? this.wireMat : v === 'xray' ? this.xrayMat : colour ? this.dev.flat.R : this.dev.mats.R;
+        this.skel.visible = v === 'xray';
+        this.root.updateMatrixWorld(true);
+        for (const b of this.balls) { b.visible = v !== 'solid'; this.joints[b.userData.joint].bone.getWorldPosition(b.position); }
+        const S = this.S, tgt = _v2.copy(this.centre).multiplyScalar(HAND_SCALE);
+        if (this.mirror) tgt.x = -tgt.x;
+        tgt.add(S.pan);
+        const y = THREE.MathUtils.degToRad(S.yaw), p = THREE.MathUtils.degToRad(S.pitch);
+        cam.position.set(Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)).multiplyScalar(S.dist).add(tgt);
+        cam.up.set(0, 1, 0);
+        cam.lookAt(tgt);
+        const W = r.domElement.width, H = r.domElement.height;
+        cam.aspect = W / H;
+        cam.updateProjectionMatrix();
+        cam.updateMatrixWorld(true);
+        this.key.position.copy(cam.position).add(_v1.set(0.3, 0.5, 0.2));
+        this.key.target.position.copy(tgt); this.key.target.updateMatrixWorld();
+        if (this.tc) this.tc.updateMatrixWorld(true);
+        if (this.rt.width !== W || this.rt.height !== H) this.rt.setSize(W, H);
+        r.setRenderTarget(this.rt);
+        r.render(this.scene, cam);
+        r.setRenderTarget(null);
+        r.render(this.quadScene, this.quadCam);
+      }
+    }
+
     // ---- Dev view (only when the page is opened with ?dev): ` freezes the moment and swaps the game camera for an
     // orbit camera around the gun, to inspect the hands from any side. Fire / reload / aim still run the real code.
     class DevView {
@@ -6936,6 +7172,7 @@ float gloveHeight() {
         const w = game.weapon;
         this.flat = { R: new THREE.MeshStandardMaterial({ color: 0xc04040, roughness: 0.7 }), L: new THREE.MeshStandardMaterial({ color: 0x4060c0, roughness: 0.7 }) };
         this.mats = { R: w.handR.mesh.material, L: w.handL.mesh.material };
+        this.bench = new HandBench(this);
         this.gunMeshes = [];
         w.gunGroup.traverse((o) => { if (o.isMesh) this.gunMeshes.push(o); });
         this.fixT = new THREE.Vector3(); this.fixQ = new THREE.Quaternion();
@@ -6943,6 +7180,9 @@ float gloveHeight() {
         this.centre = new THREE.Vector3(0.01, -0.06, 0.03); // gun space, between the hands
         this.lastShot = -1e9;
         this.presets = { 1: [0, 5], 2: [180, 5], 3: [90, 5], 4: [-90, 5], 5: [180, 85], 6: [180, -85] };
+        // hand bench views (hand space: fingers -z, back of the hand +y): 1 back, 2 palm, 3 thumb side, 4 little-finger
+        // side, 5 fingertips, 6 three-quarter (back, thumb side, from the fingertips)
+        this.benchViews = { 1: [180, 80], 2: [180, -80], 3: [-90, 5], 4: [90, 5], 5: [0, 10], 6: [-40, 35] };
         // slow motion: [ slower, ] faster; . steps one 1/60 s frame (time stops after it)
         this.speeds = [1, 0.5, 0.25, 0.1, 0.05];
         this.speedIdx = 0;
@@ -6961,30 +7201,49 @@ float gloveHeight() {
         const S = this.S, pad = this.pad;
         let drag = null;
         pad.addEventListener('contextmenu', (e) => e.preventDefault());
-        pad.addEventListener('pointerdown', (e) => { drag = { b: e.button, x: e.clientX, y: e.clientY }; pad.setPointerCapture(e.pointerId); pad.style.cursor = 'grabbing'; e.stopPropagation(); });
-        pad.addEventListener('pointerup', (e) => { drag = null; pad.style.cursor = 'grab'; e.stopPropagation(); });
+        pad.addEventListener('pointerdown', (e) => {
+          const tc = this.bench.on && this.bench.tc;
+          if (tc && tc.visible && tc.axis !== null) return; // the gizmo takes this drag
+          drag = { b: e.button, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; pad.setPointerCapture(e.pointerId); pad.style.cursor = 'grabbing'; e.stopPropagation();
+        });
+        pad.addEventListener('pointerup', (e) => {
+          if (drag && drag.b === 0 && this.bench.on && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) this.bench.pick(e.clientX, e.clientY);
+          drag = null; pad.style.cursor = 'grab'; e.stopPropagation();
+        });
         for (const t of ['mousedown', 'mouseup', 'click']) pad.addEventListener(t, (e) => e.stopPropagation()); // keep the game's mouse handlers out
         pad.addEventListener('pointermove', (e) => {
           if (!drag) return;
           const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
           drag.x = e.clientX; drag.y = e.clientY;
-          if (drag.b === 0) { S.yaw -= dx * 0.4; S.pitch = Math.max(-89, Math.min(89, S.pitch + dy * 0.4)); }
+          const T = this.bench.on ? this.bench.S : S;
+          if (drag.b === 0) { T.yaw -= dx * 0.4; T.pitch = Math.max(-89, Math.min(89, T.pitch + dy * 0.4)); }
           else {
-            const k = S.dist * 0.0015;
-            S.pan.addScaledVector(_v1.set(1, 0, 0).applyQuaternion(this.cam.quaternion), -dx * k)
+            const k = T.dist * 0.0015;
+            T.pan.addScaledVector(_v1.set(1, 0, 0).applyQuaternion(this.cam.quaternion), -dx * k)
               .addScaledVector(_v1.set(0, 1, 0).applyQuaternion(this.cam.quaternion), dy * k);
           }
           this.showHud(); e.stopPropagation();
         });
-        pad.addEventListener('wheel', (e) => { S.dist = Math.max(0.04, Math.min(2, S.dist * Math.exp(e.deltaY * 0.001))); this.showHud(); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        pad.addEventListener('wheel', (e) => { const T = this.bench.on ? this.bench.S : S; T.dist = Math.max(0.04, Math.min(2, T.dist * Math.exp(e.deltaY * 0.001))); this.showHud(); e.preventDefault(); e.stopPropagation(); }, { passive: false });
         const mine = new Set(['Backquote', 'KeyC', 'KeyV', 'KeyG', 'KeyA', 'KeyR', 'KeyP', 'KeyF', 'Space', 'KeyL', 'KeyI', 'KeyK', 'KeyT',
           'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'KeyW', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight',
-          'BracketLeft', 'BracketRight', 'Period']);
+          'BracketLeft', 'BracketRight', 'Period', 'KeyH', 'KeyM', 'KeyZ', 'KeyX', 'Escape']);
         window.addEventListener('keydown', (e) => {
           if (e.code === 'Backquote') { this.active ? this.exit() : this.enter(); e.preventDefault(); e.stopImmediatePropagation(); return; }
           if (!this.active || !mine.has(e.code)) return;
-          const w = this.g.weapon, c = e.code;
-          if (c === 'KeyC') S.colour = !S.colour;
+          const w = this.g.weapon, c = e.code, B = this.bench;
+          if (c === 'KeyH') B.show(!B.on);
+          else if (c === 'KeyC') S.colour = !S.colour;
+          else if (B.on) {
+            // hand bench: views, reset, left/right, play
+            if (c === 'KeyM') { B.mirror = !B.mirror; B.applyScale(); }
+            else if (c === 'KeyZ') B.setView(B.view === 'wire' ? 'solid' : 'wire');
+            else if (c === 'KeyX') B.setView(B.view === 'xray' ? 'solid' : 'xray');
+            else if (c === 'Escape') B.select(-1);
+            else if (c === 'KeyR') { Object.assign(B.S, { yaw: -40, pitch: 35, dist: 0.42 }); B.S.pan.set(0, 0, 0); }
+            else if (c === 'Space') { if (B.play) { B.play = null; B.updatePlayBtn(); } else B.startPlay(B.selA.value, B.selB.value); }
+            else if (c.startsWith('Digit')) { [B.S.yaw, B.S.pitch] = this.benchViews[c.slice(5)]; B.S.pan.set(0, 0, 0); }
+          }
           else if (c === 'KeyV') S.gameView = !S.gameView;
           else if (c === 'KeyG') S.gun = !S.gun;
           else if (c === 'KeyA') { w.aiming = !w.aiming; this.run = true; setTimeout(() => this.grab(), 1200); }
@@ -7026,6 +7285,7 @@ float gloveHeight() {
         const g = this.g, w = g.weapon;
         this.active = false;
         this.pad.style.display = this.hud.style.display = 'none';
+        this.bench.show(false);
         w.handR.mesh.material = this.mats.R; w.handL.mesh.material = this.mats.L;
         for (const m of this.gunMeshes) m.visible = true;
         for (const o of this.overlays) o.classList.remove('hidden');
@@ -7056,13 +7316,23 @@ float gloveHeight() {
       }
 
       showHud() {
-        const S = this.S, w = this.g.weapon;
+        const S = this.S, w = this.g.weapon, B = this.bench;
+        if (B.on) {
+          this.hud.textContent =
+            `손 시험대   H: 끄기 (총으로 돌아가기)   \` : 개발자 모드 끄기\n` +
+            `왼쪽 드래그: 회전   오른쪽 드래그: 이동   휠: 확대/축소\n` +
+            `1 손등  2 손바닥  3 엄지 쪽  4 새끼 쪽  5 손가락 끝  6 비스듬히   R: 처음 시점\n` +
+            `M: ${B.mirror ? '왼손' : '오른손'}   C: 색칠 손 ${S.colour ? 'ON' : 'off'}   Space: 재생 ${B.play ? 'ON' : 'off'}\n` +
+            `Z: 와이어프레임  X: X-ray  (지금 ${B.view})   관절: ${B.sel >= 0 ? B.joints[B.sel].label : '없음'} (공 클릭 / 패널, Esc 풀기)\n` +
+            `yaw ${B.S.yaw.toFixed(0)}  pitch ${B.S.pitch.toFixed(0)}  거리 ${(B.S.dist * 100).toFixed(1)}cm`;
+          return;
+        }
         this.hud.textContent =
           `DEV VIEW   \` : 끄기 (게임으로 돌아가기)\n` +
           `왼쪽 드래그: 회전   오른쪽 드래그: 이동   휠: 확대/축소\n` +
           `C: 색칠 손 ${S.colour ? 'ON' : 'off'}   V: 게임 카메라 ${S.gameView ? 'ON' : 'off'}   G: 총 ${S.gun ? 'ON' : 'off'}   A: ${w.aiming ? '조준' : '낮은 자세'}\n` +
           `1 앞  2 뒤  3 오른쪽  4 왼쪽  5 위  6 아래   R: 처음 시점   P: 시점 값 출력(콘솔)\n` +
-          `F/Space: 발사   L: 재장전   I: 무한 탄약 ${S.inf ? 'ON' : 'off'}   K: 카메라 ${S.hold ? '발사 때 멈춤' : '총에 붙음'}   탄약 ${w.ammo}\n` +
+          `H: 손 시험대   F/Space: 발사   L: 재장전   I: 무한 탄약 ${S.inf ? 'ON' : 'off'}   K: 카메라 ${S.hold ? '발사 때 멈춤' : '총에 붙음'}   탄약 ${w.ammo}\n` +
           `T: 시간 ${this.run ? '흐름' : '멈춤'}   [ ]: 속도 x${this.speeds[this.speedIdx]}   . : 한 프레임   재장전 ${w.reloading ? w.reloadTimer.toFixed(3) + 's' : '-'}
 ` +
           `yaw ${S.yaw.toFixed(0)}  pitch ${S.pitch.toFixed(0)}  거리 ${(S.dist * 100).toFixed(1)}cm`;
@@ -7072,6 +7342,7 @@ float gloveHeight() {
       draw() {
         if (!this.active) return false;
         const g = this.g, w = g.weapon, S = this.S, r = g.renderer, scene = g.scene;
+        if (this.bench.on) { this.bench.draw(r, this.cam, S.colour); return true; }
         w.handR.mesh.material = S.colour ? this.flat.R : this.mats.R;
         w.handL.mesh.material = S.colour ? this.flat.L : this.mats.L;
         for (const m of this.gunMeshes) m.visible = S.gun;
@@ -7108,7 +7379,9 @@ float gloveHeight() {
     window.onload = function () {
       try {
         window.__game = new BodycamHorrorGame();
-        if (new URLSearchParams(location.search).has('dev')) window.__game.dev = new DevView(window.__game);
+        const qs = new URLSearchParams(location.search);
+        if (qs.has('dev')) window.__game.dev = new DevView(window.__game);
+        if (qs.has('dev') && qs.has('bench')) { window.__game.dev.enter(); window.__game.dev.bench.show(true); }
         window.__game.__THREE = THREE; // for the test harness
         window.__game.__HAND_BOUNCE = HAND_BOUNCE;
         document.getElementById('start-action').textContent = 'CLICK TO INITIALIZE CAM-04';
