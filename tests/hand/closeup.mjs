@@ -1,7 +1,7 @@
 // Big, bright close-ups of bench poses for comparing with reference photos (run from tests/):
 //   node hand/closeup.mjs <html> <out.png> <shots.json>
 // shots.json: [{ "label": "...", "pose": "<preset name>" | { raw pose } | { "drive": { ... } }, "yaw": 0, "pitch": 10,
-//   "dist": 0.26, "rot": 0, "view": "solid" | "wire" | "xray", "real": false }]  (rot: image turn in quarter turns clockwise, so the forearm can point down as in a photo)
+//   "dist": 0.26, "rot": 0, "view": "solid" | "wire" | "xray", "real": false, "pan": [x, y, z] (world metres off the bench centre) }]  (rot: image turn in quarter turns clockwise, so the forearm can point down as in a photo)
 // The glove is drawn light (tan) so folds and contact read (real: true keeps the game's glove material); cells tiled 3 across.
 import { chromium } from 'playwright-core';
 import { pathToFileURL } from 'node:url';
@@ -32,7 +32,7 @@ for (const [i, s] of shots.entries()) {
     d.mats.R = s.real ? d._realR : d._tanR;
     B.play = null; B.setView(s.view || 'solid');
     if (typeof s.pose === 'string') B.preset(s.pose); else if (s.pose.drive) B.setDrive(s.pose.drive); else B.setPose(s.pose);
-    B.S.yaw = s.yaw ?? 0; B.S.pitch = s.pitch ?? 10; B.S.dist = s.dist ?? 0.26; B.S.pan.set(0, 0, 0);
+    B.S.yaw = s.yaw ?? 0; B.S.pitch = s.pitch ?? 10; B.S.dist = s.dist ?? 0.26; B.S.pan.set(...(s.pan || [0, 0, 0]));
   }, s);
   await page.waitForTimeout(400);
   const f = path.join(tmp, `${i}.png`);

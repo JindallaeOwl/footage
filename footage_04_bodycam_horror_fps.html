@@ -3869,7 +3869,13 @@
       const t1 = bone(t0, 0, 0, -0.046); // thumb metacarpal: 46 mm, the adult proportion (was 40: the fist's thumb fell short of the fingers' middle joints)
       const t2 = bone(t1, 0, 0, -0.031);
       fingers.thumb = [t0, t1, t2];
-      return { root, bones, fingers, mc, wrist };
+      // thumb twist helper (last, so every other bone keeps its index): at the thumb's base, turned half as far as the
+      // thumb's base bone (poseHand). Skin shared between the palm and the thumb's base goes to it instead of half to
+      // each, so a big turn of the thumb's base (~100 degrees in a fist) twists that skin in two halves and it keeps
+      // its thickness instead of pinching like a sweet wrapper (tests/hand/twist.mjs)
+      const twist = bone(root, -0.024, -0.006, -0.020, -0.30, 0.62, -0.55);
+      twist.userData.restQ = twist.quaternion.clone();
+      return { root, bones, fingers, mc, wrist, twist };
     }
     const GLOVE_WRIST = 5, GLOVE_PALM_BONES = [0, 1, 2, 3, 4]; // bone indices (makeGloveBones order)
 
@@ -3878,7 +3884,7 @@
     function createGloveTemplate() {
       const GLOVE = new THREE.Color(0x1f201e), PAD = new THREE.Color(0x292a27), PALM = new THREE.Color(0x161716);
       const CUFF = new THREE.Color(0x1c1d1b), KNIT = new THREE.Color(0x242522);
-      const { root, bones, fingers } = makeGloveBones();
+      const { root, bones, fingers, twist } = makeGloveBones();
       root.updateMatrixWorld(true);
       const V = (x, y, z) => new THREE.Vector3(x, y, z);
       const at = (b, z = 0) => b.localToWorld(V(0, 0, z));
@@ -3938,7 +3944,7 @@
         return Math.hypot(Math.max(de, 0), Math.max(dz, 0)) + Math.min(Math.max(de, dz), 0) - r;
       };
 
-      const cup = root, WRIST = GLOVE_WRIST;
+      const cup = root, WRIST = GLOVE_WRIST, T0 = bones.indexOf(fingers.thumb[0]), TWIST = bones.indexOf(twist);
       // Palm: the same two overlapping halves as before (shape unchanged); their skin is shared out between the root
       // (carpal end) and the metacarpals below, not by these pieces
       add('palm', root, GLOVE, palm(-0.041, 0.010), [-0.05, -0.02, -0.1, 0.03, 0.025, 0.004]);
@@ -4067,7 +4073,7 @@
       const bInv = bones.map((b) => b.matrixWorld.clone().invert()), q = V(0, 0, 0);
       const mcLines = Object.entries(GLOVE_FINGERS).map(([n, d]) => [GLOVE_MC[n].base[0], GLOVE_MC[n].base[1], d.at[0], d.at[2]]);
       const e = 0.0005;
-      const wb = new Float32Array(bones.length);
+      const wb = new Float32Array(bones.length), NB = bones.length, allW = new Float32Array(nv * NB); // weights before the four-bone cut
       for (let v = 0; v < nv; v++) {
         const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
         let gx = field(x + e, y, z) - field(x - e, y, z), gy = field(x, y + e, z) - field(x, y - e, z), gz = field(x, y, z + e) - field(x, y, z - e);
@@ -4098,6 +4104,17 @@
             const r = wb[0];
             wb[0] = r * (1 - a);
             g.forEach((v, i) => { wb[1 + i] = Math.max(wb[1 + i], r * a * v / gs); });
+          }
+        }
+        // skin both on the palm and on the thumb's base: the part they share goes to the half-turned twist helper
+        {
+          let pw = 0;
+          for (const b of GLOVE_PALM_BONES) pw += wb[b];
+          const m = Math.min(pw, wb[T0]);
+          if (m > 0) {
+            wb[TWIST] += 2 * m;
+            wb[T0] -= m;
+            for (const b of GLOVE_PALM_BONES) wb[b] *= 1 - m / pw;
           }
         }
         // the cuff end follows the wrist bone, blending into the hand over ~4 cm
@@ -4144,14 +4161,43 @@
         if (ay >= ax && ay >= az) { uv[v * 2] = x * S; uv[v * 2 + 1] = z * S; }
         else if (ax >= az) { uv[v * 2] = z * S; uv[v * 2 + 1] = y * S; }
         else { uv[v * 2] = x * S; uv[v * 2 + 1] = y * S; }
-        // four strongest bones
+        allW.set(wb, v * NB);
+      }
+      // the thumb's base: where the skin hands over palm -> twist helper -> thumb base it did so within one or two
+      // vertices, so each took a ~50 degree step and the edge zig-zagged; average the weights with the neighbours a few
+      // times there (the helper's vertices and two rings round them), nowhere else
+      {
+        const nb = Array.from({ length: nv }, () => new Set());
+        for (let i = 0; i < tris.length; i += 3) { const a = tris[i], b = tris[i + 1], c = tris[i + 2]; nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b); }
+        let zone = new Set();
+        for (let v = 0; v < nv; v++) if (allW[v * NB + TWIST] > 0.01) zone.add(v);
+        for (let r = 0; r < 2; r++) { const z2 = new Set(zone); for (const v of zone) for (const u of nb[v]) z2.add(u); zone = z2; }
+        const tmp = new Float32Array(NB);
+        for (let it = 0; it < 6; it++) {
+          const next = allW.slice();
+          for (const v of zone) {
+            tmp.fill(0);
+            for (const u of nb[v]) for (let b = 0; b < NB; b++) tmp[b] += allW[u * NB + b];
+            const k = 1 / nb[v].size;
+            for (let b = 0; b < NB; b++) next[v * NB + b] = 0.5 * allW[v * NB + b] + 0.5 * tmp[b] * k;
+          }
+          allW.set(next);
+        }
+      }
+      for (let v = 0; v < nv; v++) {
+        const wb = allW.subarray(v * NB, v * NB + NB).slice();
+        // four strongest bones, each less the fifth's weight: a bone dropping out of the four then fades to zero
+        // instead of vanishing between neighbouring vertices
         let sum = 0;
         for (let s = 0; s < 4; s++) {
           let bi = 0, bw = -1;
           for (let b = 0; b < wb.length; b++) if (wb[b] > bw) { bw = wb[b]; bi = b; }
-          si[v * 4 + s] = bi; sw[v * 4 + s] = Math.max(bw, 0); sum += Math.max(bw, 0);
+          si[v * 4 + s] = bi; sw[v * 4 + s] = Math.max(bw, 0);
           wb[bi] = -1;
         }
+        let w5 = 0;
+        for (let b = 0; b < wb.length; b++) w5 = Math.max(w5, wb[b]);
+        for (let s = 0; s < 4; s++) { sw[v * 4 + s] = Math.max(0, sw[v * 4 + s] - w5); sum += sw[v * 4 + s]; }
         if (sum <= 0) { si[v * 4] = 0; sw[v * 4] = 1; sum = 1; }
         for (let s = 0; s < 4; s++) sw[v * 4 + s] /= sum;
       }
@@ -4245,13 +4291,13 @@ float gloveHeight() {
 
     function buildGloveHand(material) {
       if (!gloveTemplate) gloveTemplate = createGloveTemplate();
-      const { root, bones, fingers, mc, wrist } = makeGloveBones();
+      const { root, bones, fingers, mc, wrist, twist } = makeGloveBones();
       const mesh = new THREE.SkinnedMesh(gloveTemplate, material);
       mesh.add(root);
       mesh.updateMatrixWorld(true);
       mesh.bind(new THREE.Skeleton(bones));
       mesh.frustumCulled = false;
-      return { mesh, fingers, mc, wrist };
+      return { mesh, fingers, mc, wrist, twist };
     }
 
     // pose: { finger: [flexBase, flexMid, flexTip, splay?, roll?, palmFlex?, palmRoll?] } added to the rest angles
@@ -4271,6 +4317,7 @@ float gloveHeight() {
         b.rotation.x = b.userData.base.x + (v[5] || 0) + c[0] * cup;
         b.rotation.z = b.userData.base.z + (v[6] || 0) + c[1] * cup;
       }
+      if (hand.twist) hand.twist.quaternion.copy(hand.twist.userData.restQ).slerp(hand.fingers.thumb[0].quaternion, 0.5);
     }
 
     // ---- Finger coupling (RIG_PLAN.md R2a): a few drive values per finger -> the full joint pose poseHand takes ----
