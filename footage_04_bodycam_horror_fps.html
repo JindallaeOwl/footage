@@ -4813,15 +4813,19 @@ float gloveHeight() {
           { t: 1.05, gun: RACK, L: 'slide', off: [-0.035, 0.03, -0.005], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, ease: 'out' },
           { t: 1.09, gun: RACK, L: 'slide', fl: 'slide', stagger: [0, 0.12, 0.24, 0.36, 0.2], mag: seat(0), rIdx: 1, rThumb: 0, slide: 0.036, stop: true },
           { t: 1.18, gun: RACK_PUSH, L: 'slide', fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: SLIDE_TRAVEL, stop: true },
-          // lets go: the hand keeps going back a little as the slide snaps home under it
-          { t: 1.2, gun: RACK_PUSH, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.012, 0.012, 0.02], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0 },
+          // held at the rear for a frame, then let go (the 'release' event): from here the recoil spring runs it home
+          { t: 1.19, gun: RACK_PUSH, L: 'slide', slideAt: SLIDE_TRAVEL, fl: 'slide', mag: seat(0), rIdx: 1, rThumb: 0, slide: SLIDE_TRAVEL, stop: true },
+          // the hooked fingers open first while the hand lifts up and back, clear of the slide (sideways would drag
+          // them through it)
+          { t: 1.21, gun: RACK_PUSH, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.006, 0.002, 0.008], fl: 'release', stagger: [0, 0.05, 0.1, 0.15, 0.2], mag: seat(0), rIdx: 1, rThumb: 0, ease: 'out' },
+          { t: 1.25, gun: RACK_PUSH, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.02, 0.022, 0.04], fl: 'release', mag: seat(0), rIdx: 1, rThumb: 0 },
           { t: 1.31, gun: RACK, L: 'slide', slideAt: SLIDE_TRAVEL, off: [-0.06, -0.05, 0.06], fl: 'relaxed', mag: seat(0), rIdx: 1, rThumb: 0 },
           { t: 1.43, gun: LOW, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 1, rThumb: 0 },
           { t: 1.58, gun: N, L: 'grip', fl: 'grip', mag: seat(0), rIdx: 0, rThumb: 0 }
         ];
         this.reloadTimelines = {
           tactical: { keys: tactical, end: 1.14, track: { dt: 1 / 15, poses: TACT_TRACK }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in']] },
-          empty: { keys: empty, end: 1.61, track: { dt: 1 / 15, poses: EMPTY_TRACK, until: 0.867 }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in'], [0.84, 'tap'], [1.09, 'grab'], [1.19, 'release']] }
+          empty: { keys: empty, end: 1.61, track: { dt: 1 / 15, poses: EMPTY_TRACK, until: 0.867 }, events: [[0.07, 'press'], [0.11, 'drop'], [0.60, 'catch'], [0.69, 'in'], [0.84, 'tap'], [1.09, 'grab'], [1.19, 'release'], [1.19 + SLIDE_CLOSE, 'home']] }
         };
         this.fingerPoses = {
           relaxed: { index: [-0.55, -0.8, -0.45], middle: [-0.65, -0.9, -0.5], ring: [-0.7, -0.95, -0.5], pinky: [-0.75, -1.0, -0.5], thumb: [-0.05, -0.2, -0.15, 0, 0.35] },
@@ -4831,6 +4835,8 @@ float gloveHeight() {
           // hook, real glove surfaces): middle segments on the right flank -0.5..2.8 mm, tips -0.3..1.2 mm, thumb on
           // the firing thumb, palm heel resting on the firing thumb (16 mm off the slide's left flank)
           slide: { index: [-0.65, -1, -0.65, 0], middle: [-0.48, -1.47, -0.29, 0], ring: [-0.45, -1.37, -0.89, 0], pinky: [-0.35, -0.45, -0.54, 0], thumb: [-0.8, 0.2, -0.58, 0, 0.3] },
+          // letting go of the slide: the hook opened to ~40% (relaxed would curl the pinky further in, into the slide)
+          release: { index: [-0.26, -0.4, -0.26, 0], middle: [-0.19, -0.59, -0.12, 0], ring: [-0.18, -0.55, -0.36, 0], pinky: [-0.14, -0.18, -0.22, 0], thumb: [-0.8, 0.2, -0.58, 0, 0.3] },
           // fingers loose and up along the left of the slide, thumb straight out onto the slide stop
           stop: { index: [-1.2, -1.4, -0.8], middle: [-1.3, -1.5, -0.8], ring: [-1.35, -1.5, -0.8], pinky: [-1.4, -1.5, -0.8], thumb: [0.2, 0.1, 0.0, 0, 0.1] }
         };
@@ -4954,6 +4960,11 @@ float gloveHeight() {
           audio.playReloadStage('grab'); // the support hand closes on the locked-back slide
         } else if (name === 'release') {
           audio.playReloadStage('rack');
+          // the slide runs home on the same curve as after a shot: accelerating, stopping dead in battery
+          this.slideOffset = SLIDE_TRAVEL;
+          this.slideT = SLIDE_HOLD;
+        } else if (name === 'home') {
+          // slide slams into battery: the gun jolts forward and dips
           this.kick.z.v += 0.5;
           this.kick.p.v += 2.0;
           I.r.v -= 0.6;
@@ -5337,7 +5348,7 @@ float gloveHeight() {
             // The recoil spring drives it home accelerating, and it stops dead in battery
             const s = (this.slideT - SLIDE_HOLD) / SLIDE_CLOSE;
             this.slideOffset = SLIDE_TRAVEL + (targetSlide - SLIDE_TRAVEL) * s * s;
-          } else this.slideOffset = THREE.MathUtils.lerp(this.slideOffset, targetSlide, Math.min(1, dt * 34));
+          } else this.slideOffset = targetSlide; // in battery (the close takes ~1.5 frames: a lerp here left a ~0.1 s tail)
         }
         this.slide.position.z = this.slideOffset;
         this.updateDroppedMags(dt, audio);

@@ -124,7 +124,7 @@ const rows = await page.evaluate(([type, fps, tweak]) => {
       v.set(L[i * 3], L[i * 3 + 1], L[i * 3 + 2]).applyMatrix4(inv);
       const d = sdSlide(v), r = region[i];
       if (!per[r] || d < per[r].d) per[r] = { d, face: faceOf(v) };
-      if (d < minAll) minAll = d, minAllR = r;
+      if (d < minAll) minAll = d, minAllR = r + '@' + [v.x, v.y, -v.z].map((x) => (x * 1000).toFixed(0)).join(',');
     }
     // hand slip relative to the slide while L = 'slide'
     const seg = w._seg, key = seg && (seg.s < 0.5 ? seg.a : seg.b);
@@ -180,6 +180,6 @@ const rows = await page.evaluate(([type, fps, tweak]) => {
 }, [type, Number(fpsArg), tweak]);
 console.log('slide box mm (slide local, min/max):', JSON.stringify(rows.box), 'verts L/R/sleeve', rows.n.join('/'));
 console.log('faces: l r t(op) b(ottom) f(ront) r(ear); negative = inside the slide box; pen = depth into right glove/sleeve');
-for (const r of rows.rows) console.log([r.t, r.k.padEnd(12), r.L.padEnd(5), 'slide', r.slide, '| min', r.slideMin.padEnd(16), '| palm', r.palm.padEnd(7), '| tips T I M R P', r.tips.padEnd(34), '| hand', r.hand.padEnd(20), '| pen', String(r.pen).padEnd(48), '| gapR', r.gapR].join(' '));
+for (const r of rows.rows) console.log([r.t, r.k.padEnd(12), r.L.padEnd(5), 'slide', r.slide, '| min', r.slideMin.padEnd(30), '| palm', r.palm.padEnd(7), '| tips T I M R P', r.tips.padEnd(34), '| hand', r.hand.padEnd(20), '| pen', String(r.pen).padEnd(48), '| gapR', r.gapR].join(' '));
 if (errors.length) console.log('ERRORS', errors);
 await browser.close();
