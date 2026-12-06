@@ -6,3 +6,5 @@ tests/grip/aimpos.png
 tests/reload/arial.ttf
 tests/reload/out/
 tests/reload/*.png
+tests/hand/*.ttf
+tests/hand/out/
