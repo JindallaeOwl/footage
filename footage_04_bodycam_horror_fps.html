@@ -3855,6 +3855,11 @@
     // where a point (rest-pose x, z) is against the back panels: the pad's frame (u along the knuckle line, w across it
     // toward the wrist), o its signed distance from the pad's outline, panelD from the smooth panels' outer edge
     // (- inside). The shader works out the same in GLSL.
+    // The webs between the fingers (createGloveTemplate): the edge leaves the back `back` out from the knuckles' joint
+    // centres, at `top` above their axes (the fingers' back), and runs toward the palm side `slope` metres further out
+    // per metre down (1: 45 degrees), which puts its palm-side end about halfway along the base phalanx; past it the
+    // fingers are cut apart, `gap` wide. On the back not within `panel` of the back panels (they span the fingers' bases).
+    const GLOVE_WEB = { back: 0.003, top: 0.0095, slope: 1.0, gap: 0.003, panel: 0.0015 };
     function glovePanels(x, z) {
       const K = GLOVE_KNUCKLE, B = GLOVE_BAND, ca = Math.cos(K.a), sa = Math.sin(K.a);
       const dx = x - K.c[0], dz = z - K.c[1], u = dx * ca + dz * sa, w = -dx * sa + dz * ca;
@@ -4038,17 +4043,41 @@
         const t = gloveLiftEased(pp.o, pp.panelD) * sstep(-0.0035, 0.0005, y);
         return t > 0 ? [t, Math.min(1, t / GLOVE_PAD.layer)] : NOLIFT;
       };
+      // Neighbouring fingers lie side by side in the rest pose, their glove tubes ~3 mm into each other (knuckles 19 mm
+      // apart, the tubes 22 mm thick), so the mesh joined them and spreading the fingers stretched that into a web as
+      // far as 40 mm out. A real hand's web runs from the knuckle heads on the back, sloping ~45 degrees, to about the
+      // middle of the base phalanx on the palm side (syndactyly literature, e.g. StatPearls NBK557704): past that
+      // line a slot is cut between them, half GLOVE_WEB.gap wide (wider than the 2.1 mm grid, so the two sides come
+      // apart), down the plane halfway between the two fingers ((Fa - Fb) / 2 is the distance from it); their touching
+      // sides come out flattened, as pressed fingers are.
+      const webPairs = [['index', 'middle'], ['middle', 'ring'], ['ring', 'pinky']].map(([a, b]) => {
+        const ia = Object.keys(fingers).indexOf(a), ib = Object.keys(fingers).indexOf(b);
+        const ka = at(fingers[a][0]), kb = at(fingers[b][0]);
+        const da = at(fingers[a][0], -1).sub(ka), db = at(fingers[b][0], -1).sub(kb);
+        return { ia, ib, ka, kb, da, db, top: (ka.y + kb.y) / 2 + GLOVE_WEB.top };
+      });
+      const Fs = new Float64Array(fingerG.length);
       const field = (x, y, z) => {
         let P = 1;
         for (const p of palmP) if (inBox(p, x, y, z)) P = smin(P, p.d(x, y, z), 0.008);
         // Dv: the knuckles blended into one another too, the valleys between them filled: the padding bridges them
         let D = P, Dv = P;
-        for (const g of fingerG) {
+        fingerG.forEach((g, i) => {
           let F = 1;
           for (const p of g) if (inBox(p, x, y, z)) F = smin(F, p.d(x, y, z), 0.0025);
+          Fs[i] = F;
           if (F < 0.02) { D = Math.min(D, smin(P, F, 0.0065)); Dv = smin(Dv, F, 0.010); }
-        }
+        });
         if (D < 0.01) { const [t, m] = lift(x, y, z); if (m > 0) D += (Math.min(D, Dv) - D) * m - t; }
+        if (D < 0.01) for (const w of webPairs) {
+          const fa = Fs[w.ia], fb = Fs[w.ib];
+          if (fa > 0.02 || fb > 0.02) continue;
+          const t = ((x - w.ka.x) * w.da.x + (y - w.ka.y) * w.da.y + (z - w.ka.z) * w.da.z + (x - w.kb.x) * w.db.x + (y - w.kb.y) * w.db.y + (z - w.kb.z) * w.db.z) / 2;
+          let past = t - GLOVE_WEB.back - Math.max(0, w.top - y) * GLOVE_WEB.slope;   // > 0 past the web's edge
+          // on the back the panels are one piece over the fingers' bases: the fingers part where the panels end
+          if (past > 0 && y > -0.0035) past = Math.min(past, glovePanels(x, z).panelD - GLOVE_WEB.panel);
+          D = Math.max(D, Math.min(GLOVE_WEB.gap * 0.5 - Math.abs(fa - fb) * 0.5, past));
+        }
         for (const p of padP) if (inBox(p, x, y, z)) D = smin(D, p.d(x, y, z), 0.0018);
         return D;
       };
