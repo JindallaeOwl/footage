@@ -4135,6 +4135,10 @@
       const nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
       const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
       const fng = new Float32Array(nv * 4), jnt = new Float32Array(nv * 4), ext = new Float32Array(nv * 2), fid = new Int8Array(nv);
+      // each finger's chain of bones, for the shader to read its joints' bends off the skinning (see gBone below)
+      const CHAIN = [...['index', 'middle', 'ring', 'pinky'].map((n, i) => [1 + i, ...fingers[n].map((b) => bones.indexOf(b))]),
+        [...fingers.thumb.map((b) => bones.indexOf(b)), bones.indexOf(fingers.thumb[2])]];
+      const gbo = new Float32Array(nv * 4);
       const bInv = bones.map((b) => b.matrixWorld.clone().invert()), q = V(0, 0, 0);
       const mcLines = Object.entries(GLOVE_FINGERS).map(([n, d]) => [GLOVE_MC[n].base[0], GLOVE_MC[n].base[1], d.at[0], d.at[2]]);
       const e = 0.0005;
@@ -4225,6 +4229,7 @@
           jnt[v * 4] = bestF.joints[0]; jnt[v * 4 + 1] = bestF.joints[1]; jnt[v * 4 + 2] = bestF.joints[2]; jnt[v * 4 + 3] = bestF.r;
           ext[v * 2] = bestF.end; ext[v * 2 + 1] = q.x;
           fid[v] = bestF.fid;
+          gbo.set(CHAIN[bestF.fid], v * 4);
         } else { fng[v * 4] = -1; fng[v * 4 + 2] = ribHand; fng[v * 4 + 3] = 1; jnt[v * 4 + 3] = 0.01; ext[v * 2] = 1; fid[v] = -1; }
         allW.set(wb, v * NB);
       }
@@ -4291,6 +4296,9 @@
       geo.setAttribute('gFing', new THREE.BufferAttribute(fng, 4));
       geo.setAttribute('gJoint', new THREE.BufferAttribute(jnt, 4));
       geo.setAttribute('gExt', new THREE.BufferAttribute(ext, 2));
+      // the finger's bones: its parent (metacarpal; the thumb's base bone) and its three, so that the angle between
+      // each pair is the bend of a joint along it (the thumb's: its knuckle, its tip joint, nil); off the fingers all 0
+      geo.setAttribute('gBone', new THREE.BufferAttribute(gbo, 4));
       geo.setIndex(tris);
       return geo;
     }
@@ -4331,8 +4339,19 @@
         sh.uniforms.gCol = { value: COL };
         sh.uniforms.gNoiseTex = { value: noiseTex };
         sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nattribute vec4 gFing;\nattribute vec4 gJoint;\nattribute vec2 gExt;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvarying vec4 vFing;\nvarying vec4 vJoint;\nvarying vec2 vExt;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal; vFing = gFing; vJoint = gJoint; vExt = gExt;');
+          .replace('#include <skinning_pars_vertex>', '#include <skinning_pars_vertex>\nfloat gAng(mat4 a, mat4 b) { return acos(clamp((dot(normalize(a[0].xyz), normalize(b[0].xyz)) + dot(normalize(a[1].xyz), normalize(b[1].xyz)) + dot(normalize(a[2].xyz), normalize(b[2].xyz)) - 1.0) * 0.5, -1.0, 1.0)); }')
+          .replace('#include <common>', '#include <common>\nattribute vec4 gFing;\nattribute vec4 gJoint;\nattribute vec2 gExt;\nattribute vec4 gBone;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvarying vec4 vFing;\nvarying vec4 vJoint;\nvarying vec2 vExt;\nvarying vec3 vFlex;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+vRest = position; vRestN = normal; vFing = gFing; vJoint = gJoint; vExt = gExt;
+// how far each of the finger's joints is bent (radians): the angle of the turn between a bone and its parent, both
+// as skinned (each bone matrix is its turn from the bind pose; the turn between two is the same angle in any frame)
+vFlex = vec3(0.0);
+#ifdef USE_SKINNING
+if (gBone.x != gBone.y) {
+  mat4 b0 = getBoneMatrix(gBone.x), b1 = getBoneMatrix(gBone.y), b2 = getBoneMatrix(gBone.z), b3 = getBoneMatrix(gBone.w);
+  vFlex = vec3(gAng(b0, b1), gAng(b1, b2), gAng(b2, b3));
+}
+#endif`);
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
 uniform vec3 gCol[5];
@@ -4341,7 +4360,8 @@ varying vec3 vRestN;
 varying vec4 vFing;   // along the finger from its base joint (m), toward its back (m), ribbed-knit cord coordinate, ok
 varying vec4 vJoint;  // the finger's joints along it (m), its radius
 varying vec2 vExt;    // the finger's length, across it (m)
-float mRib, mSmo, mPal, mNeo, mFin, gGroove, gThread, gPx, gSide, gJs, gCord, gRib;
+varying vec3 vFlex;   // how far its joints are bent (radians): vJoint's three
+float mRib, mSmo, mPal, mNeo, mFin, gGroove, gThread, gPx, gSide, gJs, gFl, gCord, gRib;
 float gO, gPanelD, gTop;   // on the back of the hand: distance from the pad's outline, from the panels' edge; how much the point is on the back
 uniform highp sampler3D gNoiseTex;
 // value noise (x in lattice cells): the texture's filter blends the 8 lattice values; moving the sample point along
@@ -4457,8 +4477,8 @@ void gloveParts() {
   }
   // finger joints: signed distance along the finger to the nearest one
   float s0 = fu - vJoint.x, s1 = fu - vJoint.y, s2 = fu - vJoint.z;
-  gJs = abs(s0) < abs(s1) ? s0 : s1;
-  gJs = abs(s2) < abs(gJs) ? s2 : gJs;
+  gJs = abs(s0) < abs(s1) ? s0 : s1;  gFl = abs(s0) < abs(s1) ? vFlex.x : vFlex.y;
+  if (abs(s2) < abs(gJs)) { gJs = s2; gFl = vFlex.z; }
 }
 // surface height (m) relative to the smooth surface
 float gN1;   // coarse noise (~4 mm): the cords' waviness, the yarn's unevenness, the folds' variation
@@ -4494,18 +4514,28 @@ float gloveHeight() {
     hb += 0.0001 * sin(3.14159 * clamp(ip * ${f(1 / 0.0013)}, 0.0, 1.0)) - 0.0001 * exp(-pow((ip - 0.0013) * ${f(1 / 0.00035)}, 2.0));
     H += gTop * hb;
   }
-  // finger joints: sharp creases on the palm side; on the back the knit bunches into a soft fold either side,
-  // arcing round the finger
+  // finger joints: creases on the palm side; on the back the knit bunches into a soft fold either side, arcing round
+  // the finger. Both go with the joint's bend (gFl; bend 0 straight .. 1 at 1.4 rad, about a fist's): bent, the cloth
+  // on the palm side folds up, the creases deepen and the cloth between them bunches into ridges; on the back it is
+  // pulled taut over the knuckle and its slack folds smooth out. Straight, the creases stay shallow, the slack stands.
   // (only near a joint: past 9 mm from one every term below is nil)
   float s = gJs;
   if (mFin > 0.0 && abs(s) < 0.009) {
+    float bend = clamp(gFl * ${f(1 / 1.4)}, 0.0, 1.0);
     float under = smoothstep(-0.15, -0.6, gSide), back = smoothstep(0.05, 0.55, gSide);
-    float cr = exp(-pow(s / 0.0007, 2.0)) + 0.5 * exp(-pow((s - 0.0026) / 0.0006, 2.0)) + 0.5 * exp(-pow((s + 0.0026) / 0.0006, 2.0));
-    H -= mFin * under * 0.0005 * cr;
-    gGroove = max(gGroove, mFin * under * cr * 0.7);
+    // cloth folds are not turned rings: each crease bows toward the joint's middle round the sides and wanders a
+    // little, and its depth varies along it (the coarse noise, ~4 mm), fading out toward the gussets
+    float sc = s - gSide * gSide * 0.0012 + 0.0007 * (gN1 - 0.5), vary = 0.55 + 0.9 * gN1;
+    float side = smoothstep(-0.15, -0.75, gSide);
+    float cr = exp(-pow(sc / 0.0007, 2.0)) + 0.5 * exp(-pow((sc - 0.0026 - 0.0005 * gN1) / 0.0006, 2.0)) + 0.5 * exp(-pow((sc + 0.0026) / 0.0006, 2.0)) * vary;
+    float deep = (0.45 + 0.85 * bend) * vary;
+    H -= mFin * under * 0.0005 * cr * deep * side;
+    gGroove = max(gGroove, mFin * under * cr * 0.7 * min(deep, 1.0) * side);
+    float ridge = exp(-pow((sc - 0.0013) / 0.0006, 2.0)) + exp(-pow((sc + 0.0013) / 0.0006, 2.0)) + 0.6 * exp(-pow((sc - 0.0040) / 0.0008, 2.0)) + 0.6 * exp(-pow((sc + 0.0040) / 0.0008, 2.0));
+    H += mFin * under * bend * 0.00022 * ridge * vary;
     float sa = s + gSide * gSide * 0.0018;
     float fold = exp(-pow((sa - 0.0024) / 0.0011, 2.0)) + 0.6 * exp(-pow((sa + 0.0026) / 0.0010, 2.0));
-    H += mFin * back * 0.0003 * fold * (0.7 + 0.6 * gN1);
+    H += mFin * back * 0.0003 * fold * (0.7 + 0.6 * gN1) * (1.0 - 0.85 * bend);
   }
   return H;
 }
