@@ -3851,7 +3851,9 @@
     // the panels' edges too: `roll` is how far in from an edge it rolls up to full height (layer, cushion). The mesh
     // (a 2.1 mm grid) carries the same rise eased over `ease`, wide enough that the grid follows it without the
     // zigzag a sharp edge across its cells gives; the shader makes up the difference in the shading, per pixel.
-    const GLOVE_PAD = { layer: 0.0010, lift: 0.0025, dome: 0.0008, roll: [0.0012, 0.003], ease: [0.004, 0.005] };
+    // The panels stay on the knuckles in a fist (createGloveTemplate): past a knuckle by past[0]..past[1] its finger
+    // takes back past[2] of the skin there; past the panels' edge all of it, over `free`.
+    const GLOVE_PAD = { layer: 0.0010, lift: 0.0025, dome: 0.0008, roll: [0.0012, 0.003], ease: [0.004, 0.005], free: 0.009, past: [0.004, 0.016, 0.6] };
     // where a point (rest-pose x, z) is against the back panels: the pad's frame (u along the knuckle line, w across it
     // toward the wrist), o its signed distance from the pad's outline, panelD from the smooth panels' outer edge
     // (- inside). The shader works out the same in GLSL.
@@ -3986,6 +3988,8 @@
       };
 
       const cup = root, WRIST = GLOVE_WRIST, T0 = bones.indexOf(fingers.thumb[0]), TWIST = bones.indexOf(twist);
+      const FINGER_BASE = ['index', 'middle', 'ring', 'pinky'].map((n) => bones.indexOf(fingers[n][0]));   // their metacarpals are bones 1..4
+      const FINGER_AX = ['index', 'middle', 'ring', 'pinky'].map((n) => { const k = at(fingers[n][0]); return [k, at(fingers[n][0], -1).sub(k)]; });   // knuckle, direction
       // Palm: the same two overlapping halves as before (shape unchanged); their skin is shared out between the root
       // (carpal end) and the metacarpals below, not by these pieces
       add('palm', root, GLOVE, palm(-0.041, 0.010), [-0.05, -0.02, -0.1, 0.03, 0.025, 0.004]);
@@ -4154,6 +4158,21 @@
             wb[p.bone] = Math.max(wb[p.bone], e * sh);
             if (sh < 1) wb[0] = Math.max(wb[0], e * (1 - sh));
           }
+        }
+        // the back panels (knuckle pad, frame, band) are stiff, the pad foam: the fingers' base cones reach in under
+        // them, and their bones carried them, so in a fist the pad folded down over every finger and its front edge went
+        // into a lobe per finger. Over the panels a finger's pull goes to the palm instead (shared out over the
+        // metacarpals below, smoothly across the hand), up to its knuckle; past the knuckle (the pad reaches 15 mm past
+        // the little finger's, the knuckle line slanting more than the pad) it comes back to GLOVE_PAD.past[2] over
+        // past[0..1], so that end is not left standing out over the bent finger like a visor; past the panels' edge it
+        // all comes back over GLOVE_PAD.free, so the stretchy knit there takes up the bend.
+        if (y > -0.0035 && z < -0.04 && z > -0.125) {
+          const pp = glovePanels(x, z), on = sstep(-0.0035, 0.0005, y) * (1 - sstep(0, GLOVE_PAD.free, pp.panelD)), [p0, p1, pk] = GLOVE_PAD.past;
+          if (on > 0) FINGER_BASE.forEach((b, i) => {
+            const [k, d] = FINGER_AX[i], along = (x - k.x) * d.x + (y - k.y) * d.y + (z - k.z) * d.z;
+            const m = wb[b] * on * (1 - pk * sstep(p0, p1, along));
+            wb[b] -= m; wb[0] = Math.max(wb[0], m);
+          });
         }
         // palm skin from the root to the metacarpals: the carpal end (toward the wrist) stays on the root, and from about
         // 2 cm out each point follows the metacarpals whose lines run nearest it across the palm
