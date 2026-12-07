@@ -3831,7 +3831,44 @@
       pinky: { base: [0.017, -0.034], cup: [-0.42, -0.22] }
     };
 
-    const BAND_Z = (x) => -0.054 + 0.12 * x;   // centre line of the leather band on the back of the glove (follows the knuckle line's slant)
+    // Back of the glove (the user's reference glove), shared by the shape (createGloveTemplate) and the shader that
+    // draws its panels and stitching (createGloveMaterial). Rest-pose metres: wrist at the origin, fingers toward -z,
+    // back of the hand +y, thumb toward -x.
+    // Knuckle pad: a cushion of the ribbed fabric across the knuckles, its outline a stadium (straight sides, round ends,
+    // as on the reference) centred at c (x, z), half length and half width `half` along and across the knuckle line,
+    // which slants by angle a about y; in a frame of smooth panel `frame` wide round it.
+    // Measured on the reference photo across the middle of the pad (its 23 mm width as the scale): the frame on the
+    // finger side ~4 mm, the band on the wrist side 10-13 mm.
+    const GLOVE_KNUCKLE = { c: [-0.004, -0.0835], half: [0.031, 0.0115], a: 0.144, frame: 0.0045 };
+    // Band: the smooth panel against the pad's wrist side, along it from the little-finger edge of the hand to the
+    // thumb's web (where it ends of itself, the web being in line with the pad's thumb end); `out` past the pad's edge.
+    // Past the pad's thumb end (from `end` short of it) it also reaches `drop` toward the fingers, round the pad's end
+    // into the web.
+    const GLOVE_BAND = { out: 0.0115, end: 0.006, drop: 0.006 };
+    // Thickness out from the hand's own surface, which shows through (the cushion rides over the knuckles): the smooth
+    // panels (frame, band) a padded layer `layer` thick; the cushion `lift` more, and `dome` more along its middle where
+    // the stuffing is deepest. On the reference the cushion's top is soft and its edge rolls round into the sewn seam,
+    // the panels' edges too: `roll` is how far in from an edge it rolls up to full height (layer, cushion). The mesh
+    // (a 2.1 mm grid) carries the same rise eased over `ease`, wide enough that the grid follows it without the
+    // zigzag a sharp edge across its cells gives; the shader makes up the difference in the shading, per pixel.
+    const GLOVE_PAD = { layer: 0.0010, lift: 0.0025, dome: 0.0008, roll: [0.0012, 0.003], ease: [0.004, 0.005] };
+    // where a point (rest-pose x, z) is against the back panels: the pad's frame (u along the knuckle line, w across it
+    // toward the wrist), o its signed distance from the pad's outline, panelD from the smooth panels' outer edge
+    // (- inside). The shader works out the same in GLSL.
+    function glovePanels(x, z) {
+      const K = GLOVE_KNUCKLE, B = GLOVE_BAND, ca = Math.cos(K.a), sa = Math.sin(K.a);
+      const dx = x - K.c[0], dz = z - K.c[1], u = dx * ca + dz * sa, w = -dx * sa + dz * ca;
+      const o = Math.hypot(Math.max(Math.abs(u) - (K.half[0] - K.half[1]), 0), w) - K.half[1];
+      const bandD = Math.max(w - (K.half[1] + B.out), Math.min(-w, Math.max(u + (K.half[0] - B.end), -w - B.drop)));
+      return { u, w, o, panelD: Math.min(o - K.frame, bandD) };
+    }
+    // the eased rise the mesh carries (m) at a point with these distances
+    function gloveLiftEased(o, panelD) {
+      const P = GLOVE_PAD, ss = (e, x) => { const t = Math.min(1, Math.max(0, x / e)); return t * t * (3 - 2 * t); };
+      return P.layer * ss(P.ease[0], -panelD) + P.lift * ss(P.ease[1], -o) + P.dome * Math.sin(Math.PI / 2 * Math.min(1, Math.max(0, -o / GLOVE_KNUCKLE.half[1])));
+    }
+    const GLOVE_RIB = { pitch: 0.0011, k: 0.145 }; // ribbed knit: cord spacing; on the hand the cords run along the knuckle line (z - k x)
+    const GLOVE_KNIT_Z = -0.002;   // where the knit wrist band starts (rest pose z; the gauntlet cuff starts at 0.035)
 
     function makeGloveBones() {
       const root = new THREE.Bone();
@@ -3881,7 +3918,7 @@
     // Shared surface (built once): positions, normals, colours, uvs and skin weights in the rest pose
     let gloveTemplate = null;
     function createGloveTemplate() {
-      const GLOVE = new THREE.Color(0x1f201e), PAD = new THREE.Color(0x292a27), PALM = new THREE.Color(0x161716);
+      const GLOVE = new THREE.Color(0x1f201e), PALM = new THREE.Color(0x161716);
       const CUFF = new THREE.Color(0x1c1d1b), KNIT = new THREE.Color(0x242522);
       const { root, bones, fingers, twist } = makeGloveBones();
       root.updateMatrixWorld(true);
@@ -3955,29 +3992,8 @@
       // Wrist: a snug knit band, then the smooth gauntlet cuff (a crisp step at its edge) reaching up under the sleeve
       add('palm', root, KNIT, cuff(-0.006, 0.037, 0.0285, 0.0205, 0.004, 0.0292, 0.0222), [-0.04, -0.03, -0.012, 0.04, 0.03, 0.045]);
       add('pad', root, CUFF, cuff(0.035, 0.105, 0.0306, 0.0240, 0.0028, 0.0345, 0.0292), [-0.045, -0.04, 0.026, 0.045, 0.04, 0.113]);
-      // Back of the hand (the user's reference glove): one soft padded cushion over all four knuckles, its front edge
-      // swelling out over each knuckle, with a leather rim peeking out round it; right behind it a leather band across
-      // the back of the hand; smooth fabric elsewhere. The cushion is four knuckle humps smoothly joined to a bar
-      // behind them; the rim is the same shape a little wider and lower, so only its edge shows.
-      const KNUCKLE_PAD = [[-0.028, -0.085], [-0.009, -0.090], [0.010, -0.087], [0.027, -0.077]];
-      const cushion = (grow, lift) => {
-        // tops ~7 mm over the knuckles and ~6 mm over the back of the hand (the reference cushion's height)
-        const parts = KNUCKLE_PAD.map(([x, z]) => ellipsoid(V(x, 0.0122 + lift, z), 0.0098 + grow, 0.0055 + lift, 0.0112 + grow));
-        parts.push(ellipsoid(V(0.0005, 0.0132 + lift, -0.071), 0.0345 + grow, 0.0050 + lift, 0.0105 + grow));
-        return (x, y, z) => { let d = 1; for (const f of parts) d = smin(d, f(x, y, z), 0.006); return d; };
-      };
-      add('pad', root, GLOVE, cushion(0, 0), [-0.045, 0.0, -0.103, 0.045, 0.025, -0.055]);
-      const cushionP = prims[prims.length - 1];
-      add('pad', root, PAD, cushion(0.0022, -0.0015), [-0.047, 0.0, -0.105, 0.047, 0.025, -0.053]);
-      prims[prims.length - 1].rimOf = cushionP;   // its colour only off the cushion itself (see the colour step)
-      // leather band: a 2 mm skin over the back of the hand, 11 mm wide, running parallel to the knuckle line. Thinner
-      // than the 2.1 mm grid can draw cleanly, so its colour goes by where a point is (the colour step), not by
-      // which part is nearest
-      {
-        const back = ellipsoid(V(0.002, 0.0035, -0.050), 0.037 + 0.002, 0.0098 + 0.002, 0.044 + 0.002);
-        add('pad', root, PAD, (x, y, z) => Math.max(back(x, y, z), Math.abs(z - BAND_Z(x)) - 0.0055, 0.004 - y), [-0.045, 0.0, -0.068, 0.045, 0.02, -0.040]);
-        prims[prims.length - 1].band = true;
-      }
+      // Back of the hand (the user's reference glove): the knuckle cushion and the padded panels round it are the hand's
+      // surface pushed out (GLOVE_PAD, in the field below), so they ride over the knuckles under them.
       // Fingers: each phalanx a round cone, barely tapered so the glove's finger is an even cloth tube without a bulge
       // at every joint; the first one reaches back into the palm so the base blends in
       for (const [name, d] of Object.entries(GLOVE_FINGERS)) {
@@ -3987,7 +4003,8 @@
           const tip = k === 2 ? at(js[2], -(d.len[2] - d.r[3])) : b;
           const a2 = k === 0 ? at(js[0], 0.010) : a;
           add('f:' + name, js[k], GLOVE, roundCone(a2, tip, (d.r[k] + d.r[k + 1]) * 0.5 + 0.0003, d.r[k + 1] + 0.0003, yAxisOf(js[k]), 0.86), boxAround([a2, tip], d.r[k] * 1.3));
-          prims[prims.length - 1].len = d.len[k]; prims[prims.length - 1].r = d.r[k]; prims[prims.length - 1].tip = k === 2;
+          const j0 = at(js[0]);
+          Object.assign(prims[prims.length - 1], { len: d.len[k], r: d.r[k], tip: k === 2, fid: Object.keys(GLOVE_FINGERS).indexOf(name), cum: k === 0 ? 0 : k === 1 ? d.len[0] : d.len[0] + d.len[1], joints: [0, d.len[0], d.len[0] + d.len[1]], start: 0, end: d.len[0] + d.len[1] + d.len[2], ribBase: -j0.z + GLOVE_RIB.k * j0.x });
         }
       }
       {
@@ -3998,7 +4015,9 @@
         add('f:thumb', t1, GLOVE, roundCone(tp[1], tp[2], 0.0123, 0.0113, yAxisOf(t1), 0.86), boxAround(tp.slice(1, 3), 0.016));
         add('f:thumb', t2, GLOVE, roundCone(tp[2], tp[3], 0.0113, 0.0095, yAxisOf(t2), 0.86), boxAround(tp.slice(2, 4), 0.015));
         const tl = prims.slice(-3);
-        [[0.046, 0.0160], [0.031, 0.0123], [0.023, 0.0113]].forEach(([len, r], k) => { tl[k].len = len; tl[k].r = r; tl[k].tip = k === 2; });
+        // the thumb's first visible joint is its MCP (46 mm out from the base inside the thenar), then the IP
+        const sp = at(t0, -0.024); // where the thumb leaves the palm: its ribs carry on from the hand's there
+        [[0.046, 0.0160], [0.031, 0.0123], [0.023, 0.0113]].forEach(([len, r], k) => Object.assign(tl[k], { len, r, tip: k === 2, fid: 4, cum: [0, 0.046, 0.077][k], joints: [0.046, 0.077, 1], start: 0.024, end: 0.100, ribBase: -sp.z + GLOVE_RIB.k * sp.x - 0.024 }));
       }
 
       // ---- field: palm parts blend smoothly; each finger blends with the palm but never with its neighbours ----
@@ -4007,15 +4026,29 @@
       const palmP = prims.filter((p) => p.group === 'palm'), padP = prims.filter((p) => p.group === 'pad');
       const fingerG = Object.keys(fingers).map((n) => prims.filter((p) => p.group === 'f:' + n));
       const inBox = (p, x, y, z) => { const b = p.box; return x > b[0] && y > b[1] && z > b[2] && x < b[3] && y < b[4] && z < b[5]; };
+      // the back panels' rise (GLOVE_PAD), on the back of the hand only (to the side seam, as the shader's panels), over
+      // the knuckles and the fingers' bases too (as in the shader the panels cover them): [rise, how much of it is
+      // panel (0..1)]
+      const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const NOLIFT = [0, 0];
+      const lift = (x, y, z) => {
+        if (y < -0.0035 || z > -0.04 || z < -0.125) return NOLIFT;
+        const pp = glovePanels(x, z);
+        if (pp.panelD >= 0) return NOLIFT;
+        const t = gloveLiftEased(pp.o, pp.panelD) * sstep(-0.0035, 0.0005, y);
+        return t > 0 ? [t, Math.min(1, t / GLOVE_PAD.layer)] : NOLIFT;
+      };
       const field = (x, y, z) => {
         let P = 1;
         for (const p of palmP) if (inBox(p, x, y, z)) P = smin(P, p.d(x, y, z), 0.008);
-        let D = P;
+        // Dv: the knuckles blended into one another too, the valleys between them filled: the padding bridges them
+        let D = P, Dv = P;
         for (const g of fingerG) {
           let F = 1;
           for (const p of g) if (inBox(p, x, y, z)) F = smin(F, p.d(x, y, z), 0.0025);
-          if (F < 0.02) D = Math.min(D, smin(P, F, 0.0065));
+          if (F < 0.02) { D = Math.min(D, smin(P, F, 0.0065)); Dv = smin(Dv, F, 0.010); }
         }
+        if (D < 0.01) { const [t, m] = lift(x, y, z); if (m > 0) D += (Math.min(D, Dv) - D) * m - t; }
         for (const p of padP) if (inBox(p, x, y, z)) D = smin(D, p.d(x, y, z), 0.0018);
         return D;
       };
@@ -4066,9 +4099,9 @@
 
       // ---- per vertex: normal from the field, colour from the nearest part, uv, skin weights ----
       const nv = pos.length / 3;
-      const nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+      const nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
       const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
-      const prt = new Float32Array(nv * 4), sem = new Float32Array(nv * 3);
+      const fng = new Float32Array(nv * 4), jnt = new Float32Array(nv * 4), ext = new Float32Array(nv * 2), fid = new Int8Array(nv);
       const bInv = bones.map((b) => b.matrixWorld.clone().invert()), q = V(0, 0, 0);
       const mcLines = Object.entries(GLOVE_FINGERS).map(([n, d]) => [GLOVE_MC[n].base[0], GLOVE_MC[n].base[1], d.at[0], d.at[2]]);
       const e = 0.0005;
@@ -4124,43 +4157,34 @@
           if (tot > 0) for (let b = 0; b < wb.length; b++) wb[b] *= (1 - k) / tot;
           wb[WRIST] += tot > 0 ? k : 1;
         }
-        if (bestP && bestP.rimOf && bestP.rimOf.d(x, y, z) < 0.0008) bestP = bestP.rimOf; // on the cushion: fabric
-        if (bestP && bestP.band) bestP = null;                                            // the band: by region below
-        if (gy > 0.3 && y > 0.004 && Math.abs(z - BAND_Z(x)) < 0.0055 && Math.abs(x - 0.002) < 0.04 && !(bestP && bestP.group === 'pad'))
-          bestP = prims.find((p) => p.band);
         let c = bestP ? bestP.color : GLOVE;
         if (bestP && bestP.group === 'palm' && bestP.color === GLOVE && gy < -0.55 && z < -0.014) c = PALM;
         col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
-        // shader detail: part masks (knit, palm, pad, cuff), distance to the nearest seam, joint creases
-        prt[v * 4] = c === KNIT ? 1 : 0; prt[v * 4 + 1] = c === PALM ? 1 : 0; prt[v * 4 + 2] = c === PAD ? 1 : 0; prt[v * 4 + 3] = c === CUFF ? 1 : 0;
-        let seam = 0.01, joint = 0.02, side = 0;
-        if (bestF && bestFd < 0.003) {
-          // fingers: a seam down each side between the back and palm panels; creases across each joint
+        // finger coordinates for the shader (createGloveMaterial works out parts, seams and creases from them per pixel):
+        // distance along the finger from its base joint, continuous across its joints (the fingers are straight in the
+        // rest pose), and height toward the back of the finger. Both interpolate correctly across a triangle, which a
+        // per-vertex distance to the nearest seam or joint did not (it zig-zagged where the nearest one changed).
+        // The ribbed knit's cord coordinate too: across the hand it runs along the knuckle line, on a finger along the
+        // finger (cords round it), blended where the finger leaves the hand so the cords carry on.
+        const ribHand = -z + GLOVE_RIB.k * x;
+        if (bestF) {
           q.set(x, y, z).applyMatrix4(bInv[bestF.bone]);
-          const t = -q.z;
-          side = Math.max(-1, Math.min(1, q.y / (bestF.r * 0.86)));
-          seam = Math.abs(q.y + 0.0008);
-          joint = bestF.tip || Math.abs(t) < Math.abs(t - bestF.len) ? t : t - bestF.len;
-        } else if (bestP && bestP.group === 'pad' && c === GLOVE) {
-          // the cushion: a stitch line round it just inside the leather rim (its outline at the cushion's height)
-          let o = 1;
-          for (const [kx, kz] of KNUCKLE_PAD) o = smin(o, Math.hypot((x - kx) / 0.0098, (z - kz) / 0.0112) * 0.0105 - 0.0105, 0.006);
-          o = smin(o, Math.hypot((x - 0.0005) / 0.0345, (z + 0.071) / 0.0105) * 0.0105 - 0.0105, 0.006);
-          seam = Math.abs(o + 0.0022);
-        } else if (bestP && (c === GLOVE || c === PALM) && z < -0.008) {
-          // hand edges: the side seam runs on round the palm; a stitch line just inside the back panel's edge
-          if (Math.abs(gx) > 0.55) seam = Math.abs(y + 0.0015);
-          if (gy > 0.3 && y > 0.006) {
-            seam = Math.min(seam, Math.abs(Math.abs(z - BAND_Z(x)) - 0.0042));        // the band's two stitched edges
-          }
-        }
-        sem[v * 3] = seam; sem[v * 3 + 1] = joint; sem[v * 3 + 2] = side;
-        // box-projected fabric coordinates (the weave has no direction, so the projection seams do not show)
-        const ax = Math.abs(gx), ay = Math.abs(gy), az = Math.abs(gz), S = 60;
-        if (ay >= ax && ay >= az) { uv[v * 2] = x * S; uv[v * 2 + 1] = z * S; }
-        else if (ax >= az) { uv[v * 2] = z * S; uv[v * 2 + 1] = y * S; }
-        else { uv[v * 2] = x * S; uv[v * 2 + 1] = y * S; }
+          // the fingers' cords run nearly parallel to the hand's at their base, so the two blend over a centimetre; the
+          // thumb's run ~36 degrees off, and blended they bunched into a swirl: the thumb is its own piece, sewn in at
+          // its start, and the shader switches to the hand's cords (worked out per pixel) short of that seam
+          const fu = bestF.cum - q.z, a = Math.max(0, Math.min(1, (fu - bestF.start + 0.004) / 0.010)), wf = bestF.fid === 4 ? 1 : a * a * (3 - 2 * a);
+          fng[v * 4] = fu; fng[v * 4 + 1] = q.y; fng[v * 4 + 2] = ribHand + (bestF.ribBase + fu - ribHand) * wf; fng[v * 4 + 3] = 1;
+          jnt[v * 4] = bestF.joints[0]; jnt[v * 4 + 1] = bestF.joints[1]; jnt[v * 4 + 2] = bestF.joints[2]; jnt[v * 4 + 3] = bestF.r;
+          ext[v * 2] = bestF.end; ext[v * 2 + 1] = q.x;
+          fid[v] = bestF.fid;
+        } else { fng[v * 4] = -1; fng[v * 4 + 2] = ribHand; fng[v * 4 + 3] = 1; jnt[v * 4 + 3] = 0.01; ext[v * 2] = 1; fid[v] = -1; }
         allW.set(wb, v * NB);
+      }
+      // a triangle whose corners belong to different fingers (in the webs) would interpolate one finger's coordinates
+      // into another's: its corners get no finger detail
+      for (let t = 0; t < tris.length; t += 3) {
+        const a = tris[t], b = tris[t + 1], c = tris[t + 2];
+        if (fid[a] !== fid[b] || fid[a] !== fid[c]) fng[a * 4 + 3] = fng[b * 4 + 3] = fng[c * 4 + 3] = 0;
       }
       // the thumb's base: where the skin hands over palm -> twist helper -> thumb base it did so within one or two
       // vertices, so each took a ~50 degree step and the edge zig-zagged; average the weights with the neighbours a few
@@ -4214,76 +4238,262 @@
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
       geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-      geo.setAttribute('gPart', new THREE.BufferAttribute(prt, 4));
-      geo.setAttribute('gSeam', new THREE.BufferAttribute(sem, 3));
+      geo.setAttribute('gFing', new THREE.BufferAttribute(fng, 4));
+      geo.setAttribute('gJoint', new THREE.BufferAttribute(jnt, 4));
+      geo.setAttribute('gExt', new THREE.BufferAttribute(ext, 2));
       geo.setIndex(tris);
       return geo;
     }
 
-    // Glove cloth: a sheen layer (fabric catches light at grazing angles, skin does not) and surface detail worked out
-    // per pixel from the rest-pose position and the template's seam/crease attributes, so it stays sharp at any
-    // mesh density: side seams, creases across the finger joints on the palm side and bunched
-    // fabric over them on the back, ribs across the wrist, a finer grain on the palm, smooth moulded pads.
-    function createGloveMaterial(fabric) {
+    // Glove material (the user's reference glove). Everything that has an edge (which panel a point is on, the seams,
+    // the stitching, the finger-joint creases) is worked out per pixel from the rest-pose position and the finger
+    // coordinates (gFing, gJoint, gExt), so edges stay sharp whatever the mesh density: decided per vertex they followed
+    // the 2 mm grid and smeared or zig-zagged. Panels:
+    //   ribbed knit (cords ~1.1 mm apart) on the back of the hand, the backs of the fingers and thumb and the knuckle pad;
+    //   smooth black panel (suede-like) framing the knuckle pad and as a band along its wrist side to the thumb's web, the
+    //   gussets down the sides of the fingers and caps over the fingertips;
+    //   synthetic leather on the palm and the palm side of the fingers and thumb;
+    //   neoprene at the wrist.
+    // Tonal stitching along the panels' edges. No logos.
+    function createGloveMaterial() {
       const mat = new THREE.MeshPhysicalMaterial({
-        vertexColors: true, metalness: 0.0, roughness: 0.82, bumpMap: fabric, bumpScale: 0.5,
-        sheen: 1.0, sheenColor: new THREE.Color(0x3c3e40), sheenRoughness: 0.55
+        metalness: 0.0, roughness: 0.9, sheen: 1.0, sheenColor: new THREE.Color(0x55534e), sheenRoughness: 0.55
       });
+      const f = (x) => x.toFixed(5), K = GLOVE_KNUCKLE, BD = GLOVE_BAND;
+      // Colours measured on the reference photo (evenly lit, its white backdrop 246): the knit, the smooth panels and
+      // the neoprene all average 40-54 (sRGB), a hair warm (R = G, B 2-5 lower; the neoprene neutral). Black dyed
+      // fabric reflects ~3 %, as here: not the 1 % (28) the glove had, which sank every panel into one black. The
+      // smooth panel is no darker than the knit there: it differs by its surface (no cords, a soft sheen). The palm is
+      // out of the photo: a black synthetic leather, a little darker. Stitching tonal, a little lighter.
+      const COL = [0x2a2a28, 0x2b2a28, 0x232221, 0x2b2b2c, 0x3e3d3a].map((c) => new THREE.Color(c)); // rib knit, smooth panel, palm, neoprene, thread
+      // value noise: one random value per lattice point, 64 points round before it repeats, read with one filtered
+      // texture fetch (the shader smooths the in-between itself) in place of hashing the 8 corners per pixel
+      const NS = 64, nd = new Uint8Array(NS * NS * NS);
+      let seed = 0x9e3779b9;
+      for (let i = 0; i < nd.length; i++) { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); nd[i] = ((t ^ (t >>> 14)) >>> 0) >>> 24; }
+      const noiseTex = new THREE.Data3DTexture(nd, NS, NS, NS);
+      noiseTex.format = THREE.RedFormat; noiseTex.type = THREE.UnsignedByteType;
+      noiseTex.minFilter = noiseTex.magFilter = THREE.LinearFilter;
+      noiseTex.wrapS = noiseTex.wrapT = noiseTex.wrapR = THREE.RepeatWrapping;
+      noiseTex.unpackAlignment = 1; noiseTex.needsUpdate = true;
       mat.onBeforeCompile = (sh) => {
         injectHandLight(sh);
+        sh.uniforms.gCol = { value: COL };
+        sh.uniforms.gNoiseTex = { value: noiseTex };
         sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nattribute vec4 gPart;\nattribute vec3 gSeam;\nvarying vec3 vRest;\nvarying vec4 vPart;\nvarying vec3 vSeam;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vPart = gPart; vSeam = gSeam;');
+          .replace('#include <common>', '#include <common>\nattribute vec4 gFing;\nattribute vec4 gJoint;\nattribute vec2 gExt;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvarying vec4 vFing;\nvarying vec4 vJoint;\nvarying vec2 vExt;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal; vFing = gFing; vJoint = gJoint; vExt = gExt;');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
+uniform vec3 gCol[5];
 varying vec3 vRest;
-varying vec4 vPart;
-varying vec3 vSeam;
-float gHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+varying vec3 vRestN;
+varying vec4 vFing;   // along the finger from its base joint (m), toward its back (m), ribbed-knit cord coordinate, ok
+varying vec4 vJoint;  // the finger's joints along it (m), its radius
+varying vec2 vExt;    // the finger's length, across it (m)
+float mRib, mSmo, mPal, mNeo, mFin, gGroove, gThread, gPx, gSide, gJs, gCord, gRib;
+float gO, gPanelD, gTop;   // on the back of the hand: distance from the pad's outline, from the panels' edge; how much the point is on the back
+uniform highp sampler3D gNoiseTex;
+// value noise (x in lattice cells): the texture's filter blends the 8 lattice values; moving the sample point along
+// a smoothstep within the cell makes the blend smooth across cell edges, as the bump needs (straight blending would
+// put a crease at every edge)
 float gNoise(vec3 x) {
   vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(gHash(i), gHash(i + vec3(1, 0, 0)), f.x), mix(gHash(i + vec3(0, 1, 0)), gHash(i + vec3(1, 1, 0)), f.x), f.y),
-             mix(mix(gHash(i + vec3(0, 0, 1)), gHash(i + vec3(1, 0, 1)), f.x), mix(gHash(i + vec3(0, 1, 1)), gHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  return texture(gNoiseTex, (i + f + 0.5) * 0.015625).r;   // 1/64
 }
-float gGroove;
+// the knuckle pad's outline, a stadium: straight sides 2L long, round ends of radius b; signed distance (- inside)
+float gStadium(vec2 p, float L, float b) { return length(vec2(max(abs(p.x) - L, 0.0), p.y)) - b; }
+// how far round a row of stitching rr out from the stadium's middle line a point is (m), for the stitches' dashes
+float gStadiumArc(vec2 p, float L, float rr) {
+  if (abs(p.x) <= L) return p.y >= 0.0 ? L - p.x : 2.0 * L + 3.14159 * rr + p.x + L;
+  if (p.x < 0.0) return 2.0 * L + rr * (1.5708 - atan(p.y, -p.x - L));
+  return 4.0 * L + 3.14159 * rr + rr * (atan(p.y, p.x - L) + 1.5708);
+}
+// antialiased edges; w: about a pixel (from gPx, worked out up front: no derivatives inside branches)
+float gStep(float d, float w) { return smoothstep(-w, w, d); }
+float gLine(float d, float half_, float w) { return 1.0 - smoothstep(half_ - w, half_ + w, abs(d)); }
+// stitches: dashes along s (m), ~2.6 mm apart; blurred to their average where they would shimmer
+float gDash(float s, float w) {
+  float a = w / 0.0026, fr = fract(s / 0.0026);
+  float d = smoothstep(0.0, a + 1e-3, fr) * (1.0 - smoothstep(0.6 - a - 1e-3, 0.6, fr));
+  return mix(d, 0.6, smoothstep(0.25, 0.5, a));
+}
+void gloveParts() {
+  vec3 p = vRest, n = normalize(vRestN);
+  gPx = max(length(fwidth(p)), 1e-6);
+  float w = gPx * 0.7;
+  mNeo = gStep(p.z - (${f(GLOVE_KNIT_Z)}), w);
+  float hand = 1.0 - mNeo;
+  gGroove = 0.0; gThread = 0.0;
+  // ---- the back panels (the knuckle pad, its frame, the band; as glovePanels), worked out first: they cover the
+  // knuckles and the bases of the fingers, whose own panels begin past them
+  float palmSide = 1.0 - gStep(p.y + 0.0015, w);
+  vec2 uv = vec2(0.0);
+  float o = 1.0, frameD = 1.0, bandD = 1.0, panelD = 1.0;
+  if (p.y > -0.004 && p.z < -0.048 && p.z > -0.125) {   // the band's far edge reaches z -0.054 at the little-finger side
+    vec2 d = p.xz - vec2(${f(K.c[0])}, ${f(K.c[1])});
+    uv = vec2(d.x * ${f(Math.cos(K.a))} + d.y * ${f(Math.sin(K.a))}, -d.x * ${f(Math.sin(K.a))} + d.y * ${f(Math.cos(K.a))});
+    o = gStadium(uv, ${f(K.half[0] - K.half[1])}, ${f(K.half[1])});   // the pad's outline (- inside)
+    frameD = o - ${f(K.frame)};
+    // the band: from the pad's long axis (uv.y = 0) to \`out\` past its wrist-side edge; past the thumb end, down to
+    // \`drop\` on the finger side of the axis
+    bandD = max(uv.y - ${f(K.half[1] + BD.out)}, min(-uv.y, max(uv.x + ${f(K.half[0] - BD.end)}, -uv.y - ${f(BD.drop)})));
+    panelD = min(frameD, bandD);
+  }
+  float backPanel = (1.0 - gStep(panelD, w)) * (1.0 - palmSide) * hand;
+  // ---- fingers (and thumb): the back ribbed above the gussets, gussets down the sides, the palm side below, a cap
+  // over the tip whose edge on the back arcs toward the tip
+  float fu = vFing.x, fv = vFing.y, r = vJoint.w * 0.86;
+  bool thumb = vJoint.x > 0.01;                                 // the thumb's first joint is 46 mm out, the fingers' at 0
+  float start = thumb ? vJoint.x - 0.022 : 0.0;                 // the thumb leaves the palm at 24 mm
+  // onF: on a finger. Which panel (back, gusset, palm side) goes by the height toward the finger's back, which carries
+  // on smoothly across the webs (the fingers' frames are near parallel there); what goes by the distance along the
+  // finger (the cap, creases) is left out of triangles spanning two fingers (vFing.w), where that distance is not
+  // continuous: mFin. The thumb is a piece of its own sewn in at its start: there it begins at the seam.
+  float okm = smoothstep(0.75, 1.0, vFing.w);
+  float onF = (thumb ? gStep(fu - start, w) : smoothstep(start - 0.002, start + 0.004, fu)) * hand * (1.0 - backPanel);
+  // the knit's cords: the hand's own (straight across it, per pixel) on the back panels, short of the thumb's seam and
+  // in triangles that span two pieces; the finger's or thumb's elsewhere
+  gRib = (backPanel > 0.5 || (thumb && (fu < start || vFing.w < 0.99))) ? -p.z + ${f(GLOVE_RIB.k)} * p.x : vFing.z;
+  mFin = onF * okm;
+  gSide = clamp(fv / r, -1.0, 1.0);
+  // Each part below is worked out only where it can show (on a finger, on the back of the hand, near the wrist's
+  // edge, on a row of stitching): those regions are large and whole, so neighbouring pixels take the same way and the
+  // rest is skipped (it was most of the shader's cost). No derivatives inside the branches (gPx is taken above).
+  float fFront = 1.0 - gStep(fv + 0.45 * r, w), fSmo = 0.0;
+  if (onF > 0.0) {
+    float fBack = gStep(fv - 0.30 * r, w);
+    float capEdge = vExt.x - 0.0085 - 0.0025 * (1.0 - gSide * gSide);
+    float cap = gStep(fu - capEdge, w);
+    fSmo = (1.0 - fBack - fFront) + fBack * cap * okm;
+    gGroove = (gLine(fv - 0.30 * r, 0.00028, w) + gLine(fv + 0.45 * r, 0.00028, w)) * onF + gLine(fu - capEdge, 0.0003, w) * (1.0 - fFront) * mFin;
+    float l = gLine(fu - capEdge - 0.0012, 0.00015, w) * (1.0 - fFront) * mFin;
+    if (l > 0.0) gThread = l * gDash(atan(vExt.y, fv) * vJoint.w, w);   // dashed along the arc round the finger
+    l = gLine(fv - 0.30 * r - 0.0011, 0.00015, w) * (1.0 - cap) * mFin;
+    if (l > 0.0) gThread = max(gThread, l * gDash(fu, w));
+  }
+  // the thumb's seam round its base, stitched on the thumb's side
+  if (thumb && abs(fu - start) < 0.003 + w) {
+    float sm = hand * okm * (1.0 - backPanel);
+    gGroove = max(gGroove, gLine(fu - start, 0.0003, w) * sm);
+    float l = gLine(fu - start - 0.0012, 0.00015, w) * sm;
+    if (l > 0.0) gThread = max(gThread, l * gDash(atan(vExt.y, fv) * vJoint.w, w));
+  }
+  // ---- the hand: palm below the side seam; on the back, ribbed knit with the knuckle pad and its smooth panels
+  float onH = (1.0 - onF) * hand, top = (1.0 - palmSide) * onH;
+  float hSmo = 0.0;
+  gO = o; gPanelD = panelD; gTop = top;
+  if (top > 0.0 && panelD < 0.003 + w) {
+    float pad = 1.0 - gStep(o, w);
+    hSmo = (1.0 - gStep(panelD, w)) * (1.0 - pad) * top;
+    gGroove = max(gGroove, (gLine(o, 0.0004, w) + gLine(panelD, 0.0003, w)) * top);
+    // stitching: round the pad on the frame, and just inside the panels' outer edge; their edges sewn down
+    float l1 = gLine(o - 0.0013, 0.00015, w) * top, l2 = gLine(panelD + 0.0013, 0.00015, w) * top;
+    if (l1 + l2 > 0.0) {
+      float along = frameD < bandD ? gStadiumArc(uv, ${f(K.half[0] - K.half[1])}, ${f(K.half[1] + K.frame - 0.0013)}) : uv.x;   // the band's edges run along the pad
+      gThread = max(gThread, max(l1 * gDash(gStadiumArc(uv, ${f(K.half[0] - K.half[1])}, ${f(K.half[1] + 0.0013)}), w), l2 * gDash(along, w)));
+    }
+  }
+  mPal = onH * palmSide + onF * fFront;
+  mSmo = hSmo + onF * fSmo;
+  mRib = clamp(1.0 - mPal - mSmo - mNeo, 0.0, 1.0);
+  // the side seam round the edge of the hand; the neoprene's sewn edge and its row of stitching
+  gGroove = max(gGroove, gLine(p.y + 0.0015, 0.0003, w) * smoothstep(0.45, 0.7, abs(n.x)) * onH);
+  float dz = p.z - (${f(GLOVE_KNIT_Z)});
+  if (abs(dz) < 0.002 + w) {
+    gGroove = max(gGroove, gLine(dz, 0.0004, w));
+    float l = gLine(dz - 0.0013, 0.00015, w);
+    if (l > 0.0) gThread = max(gThread, l * gDash(atan(p.y, p.x) * 0.026, w));
+  }
+  // finger joints: signed distance along the finger to the nearest one
+  float s0 = fu - vJoint.x, s1 = fu - vJoint.y, s2 = fu - vJoint.z;
+  gJs = abs(s0) < abs(s1) ? s0 : s1;
+  gJs = abs(s2) < abs(gJs) ? s2 : gJs;
+}
 // surface height (m) relative to the smooth surface
+float gN1;   // coarse noise (~4 mm): the cords' waviness, the yarn's unevenness, the folds' variation
 float gloveHeight() {
   vec3 p = vRest;
-  float knit = vPart.x, palm = vPart.y, pad = vPart.z, cuff = vPart.w;
-  float px = length(fwidth(p));                       // metres per pixel: fade detail that would shimmer
-  float H = 0.0;
-  // wrist: ribs running across the forearm, coarser on the knit band, finer on the gauntlet (reference)
-  float wob = gNoise(p * 160.0) * 1.6;
-  H += knit * 0.00042 * pow(0.5 + 0.5 * cos(p.z * 2400.0 + wob), 0.6) * (1.0 - smoothstep(0.0006, 0.0013, px));
-  H += cuff * 0.00022 * pow(0.5 + 0.5 * cos(p.z * 3100.0 + p.x * 500.0 + wob), 0.6) * (1.0 - smoothstep(0.0005, 0.0010, px));
-  // grain: woven back, finer suede palm, fine texture on the gauntlet, almost none on the moulded pads
-  float fine = 1.0 - smoothstep(0.0003, 0.0008, px);
-  H += (1.0 - knit - pad - cuff - palm) * 0.00010 * gNoise(p * 1400.0) * fine;
-  H += palm * 0.00012 * gNoise(p * 2300.0) * fine;
-  H += cuff * 0.00007 * gNoise(p * 900.0);
-  H += pad * 0.00004 * gNoise(p * 700.0);
-  // seams: a groove (no visible stitching in the reference)
-  float sd = vSeam.x;
-  gGroove = 1.0 - smoothstep(0.0002, 0.0008, sd);
+  float px = gPx, H = 0.0;
+  // two noise lookups a pixel in all (they were the shader's main cost): one coarse, shared by everything that
+  // varies slowly; one fine, shared by every panel's surface texture and only worked out close up
+  gN1 = gNoise(p * 260.0);
+  float fine = 1.0 - smoothstep(0.0002, 0.0006, px), n2 = 0.5;
+  if (fine > 0.0) n2 = gNoise(p * 3000.0);
+  // ribbed knit: rounded cords, a little wavy, fading out before they would shimmer
+  float rc = gRib + 0.00018 * (gN1 - 0.5);
+  gCord = pow(0.5 + 0.5 * cos(rc * ${f(2 * Math.PI / GLOVE_RIB.pitch)}), 0.7);
+  float ribVis = 1.0 - smoothstep(${f(GLOVE_RIB.pitch * 0.34)}, ${f(GLOVE_RIB.pitch * 0.5)}, fwidth(gRib));   // fade from 3 px a cord to 2
+  gCord = mix(0.62, gCord, ribVis);
+  // yarn fuzz on the knit, a nap on the smooth panel, a grain on the palm's leather, neoprene almost smooth
+  H += mRib * 0.00016 * gCord + (mRib * 0.00003 + mSmo * 0.000025 + mPal * 0.00004 + mNeo * 0.00002) * (n2 - 0.5) * fine;
+  // seams sunk, stitches raised
   H -= 0.00045 * gGroove;
-  // finger joints: sharp creases on the palm side, soft bunched folds on the back
-  float s = vSeam.y, side = vSeam.z;
-  float under = smoothstep(-0.15, -0.6, side), back = smoothstep(0.05, 0.55, side);
-  float cr = exp(-pow(s / 0.0007, 2.0)) + 0.5 * exp(-pow((s - 0.0026) / 0.0006, 2.0)) + 0.5 * exp(-pow((s + 0.0026) / 0.0006, 2.0));
-  H -= under * 0.0005 * cr;
-  gGroove = max(gGroove, under * cr * 0.7);
-  H += back * 0.00030 * sin(s * 1900.0 + gNoise(p * 500.0) * 3.0) * exp(-pow(s / 0.0055, 2.0));
+  H += 0.00012 * gThread;
+  // the back panels' thickness (GLOVE_PAD): the mesh rises over a width eased for its grid; the shading gets the rise
+  // as it is, each edge rolling round (convex) into its seam within \`roll\`, less the eased one. The pad's seam sewn
+  // in deeper; the padding puffed between each seam and its row of stitching, and pinched by the stitches.
+  if (gTop > 0.0 && gPanelD < 0.004) {
+    float io = -gO, ip = -gPanelD;
+    float rp = 1.0 - clamp(ip / ${f(GLOVE_PAD.roll[0])}, 0.0, 1.0), ro = 1.0 - clamp(io / ${f(GLOVE_PAD.roll[1])}, 0.0, 1.0);
+    float crisp = (ip > 0.0 ? ${f(GLOVE_PAD.layer)} * (1.0 - rp * rp * sqrt(rp)) : 0.0) + (io > 0.0 ? ${f(GLOVE_PAD.lift)} * (1.0 - ro * ro * sqrt(ro)) : 0.0);
+    float eased = ${f(GLOVE_PAD.layer)} * smoothstep(0.0, ${f(GLOVE_PAD.ease[0])}, ip) + ${f(GLOVE_PAD.lift)} * smoothstep(0.0, ${f(GLOVE_PAD.ease[1])}, io);
+    float hb = crisp - eased;
+    hb -= 0.0004 * exp(-gO * gO * ${f(1 / 0.0005 ** 2)});
+    hb += 0.00015 * sin(3.14159 * clamp(gO * ${f(1 / 0.0013)}, 0.0, 1.0)) - 0.00012 * exp(-pow((gO - 0.0013) * ${f(1 / 0.00035)}, 2.0));
+    hb += 0.0001 * sin(3.14159 * clamp(ip * ${f(1 / 0.0013)}, 0.0, 1.0)) - 0.0001 * exp(-pow((ip - 0.0013) * ${f(1 / 0.00035)}, 2.0));
+    H += gTop * hb;
+  }
+  // finger joints: sharp creases on the palm side; on the back the knit bunches into a soft fold either side,
+  // arcing round the finger
+  // (only near a joint: past 9 mm from one every term below is nil)
+  float s = gJs;
+  if (mFin > 0.0 && abs(s) < 0.009) {
+    float under = smoothstep(-0.15, -0.6, gSide), back = smoothstep(0.05, 0.55, gSide);
+    float cr = exp(-pow(s / 0.0007, 2.0)) + 0.5 * exp(-pow((s - 0.0026) / 0.0006, 2.0)) + 0.5 * exp(-pow((s + 0.0026) / 0.0006, 2.0));
+    H -= mFin * under * 0.0005 * cr;
+    gGroove = max(gGroove, mFin * under * cr * 0.7);
+    float sa = s + gSide * gSide * 0.0018;
+    float fold = exp(-pow((sa - 0.0024) / 0.0011, 2.0)) + 0.6 * exp(-pow((sa + 0.0026) / 0.0010, 2.0));
+    H += mFin * back * 0.0003 * fold * (0.7 + 0.6 * gN1);
+  }
   return H;
+}
+// three.js's perturbNormalArb (bump mapping from screen-space height slopes), here without a bump map
+vec3 gPerturb(vec3 pos, vec3 nrm, vec2 dHdxy, float fd) {
+  vec3 sx = normalize(dFdx(pos)), sy = normalize(dFdy(pos));
+  vec3 r1 = cross(sy, nrm), r2 = cross(nrm, sx);
+  float det = dot(sx, r1) * fd;
+  vec3 g = sign(det) * (dHdxy.x * r1 + dHdxy.y * r2);
+  return normalize(abs(det) * nrm - g);
 }`)
-          .replace('#include <color_fragment>', '#include <color_fragment>\nfloat gH = gloveHeight();\ndiffuseColor.rgb *= 1.0 - 0.45 * gGroove;')
-          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.97, vPart.x);\nroughnessFactor = mix(roughnessFactor, 0.6, vPart.z);\nroughnessFactor = mix(roughnessFactor, 0.9, vPart.y);')
-          // perturbNormalArb normalises the screen derivatives, so the height (m) goes in as a slope
-          .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(
-            'normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );',
-            'normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd() + vec2( dFdx( gH ) / max( length( dFdx( vViewPosition ) ), 1e-6 ), dFdy( gH ) / max( length( dFdy( vViewPosition ) ), 1e-6 ) ), faceDirection );'));
+          .replace('#include <color_fragment>', `#include <color_fragment>
+gloveParts();
+float gH = gloveHeight();
+{
+  // the knit's grooves deep and shaded: on the reference photo the knit's brightness varies by 0.21-0.25 of its mean
+  // (standard deviation over a few cords, at ~4 px a mm), against 0.05-0.07 on the smooth panel; the mean is kept
+  vec3 base = gCol[0] * mRib * (0.48 + 0.9 * gCord) + gCol[1] * mSmo + gCol[2] * mPal + gCol[3] * mNeo;
+  base *= 1.0 + mRib * 0.18 * (gN1 - 0.5);   // the knit's yarn a little uneven
+  base *= 1.0 - 0.45 * gGroove;
+  diffuseColor.rgb = mix(base, gCol[4], gThread * 0.8);
+}`)
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mRib * 0.9 + mSmo * 0.74 + mPal * 0.68 + mNeo * 0.56;
+roughnessFactor = mix(roughnessFactor, 0.5, gThread);`)
+          // the height (m) goes in as a slope (perturbNormalArb normalises the screen derivatives)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = gPerturb( - vViewPosition, normal, vec2( dFdx( gH ) / max( length( dFdx( vViewPosition ) ), 1e-6 ), dFdy( gH ) / max( length( dFdy( vViewPosition ) ), 1e-6 ) ), faceDirection );`)
+          // the knit and the smooth panel's nap catch light at grazing angles (sheen); the leather and neoprene barely
+          .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+#ifdef USE_SHEEN
+material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 0.12 * mNeo;
+#endif`)
+          // ... and so does the soft bounce light round the hands: the fuzz brightens toward the outline
+          .replace('#include <lights_fragment_end>', `irradiance *= 1.0 + ( mRib + 0.5 * mSmo ) * 1.2 * pow( 1.0 - clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 ), 3.0 );
+#include <lights_fragment_end>`);
       };
       return mat;
     }
@@ -4604,9 +4814,7 @@ float gloveHeight() {
         const stipple = createStippleMap();
         stipple.repeat.set(70, 70);
         const gripMat = new THREE.MeshStandardMaterial({ color: 0x232425, metalness: 0.0, roughness: 0.82, bumpMap: stipple, bumpScale: 1.6 });
-        const gloveFabric = createFabricMap();
-        gloveFabric.repeat.set(1, 1);
-        const gloveMat = createGloveMaterial(gloveFabric);
+        const gloveMat = createGloveMaterial();
         const sleeveFabric = createFabricMap();
         sleeveFabric.repeat.set(10, 14);
         const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x1c2027, roughness: 0.94, bumpMap: sleeveFabric, bumpScale: 0.8, side: THREE.DoubleSide });
