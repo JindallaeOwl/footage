@@ -4421,6 +4421,8 @@ void gloveParts() {
   // ---- the back panels (the knuckle pad, its frame, the band; as glovePanels), worked out first: they cover the
   // knuckles and the bases of the fingers, whose own panels begin past them
   float palmSide = 1.0 - gStep(p.y + 0.0015, w);
+  // round the thumb's base the hand's side rolls toward the palm above that height: faces turned to the palm are palm
+  if (p.x < -0.025 && p.z < -0.03 && p.z > -0.085) palmSide = max(palmSide, smoothstep(-0.3, -0.55, n.y));
   vec2 uv = vec2(0.0);
   float o = 1.0, frameD = 1.0, bandD = 1.0, panelD = 1.0;
   if (p.y > -0.004 && p.z < -0.048 && p.z > -0.125) {   // the band's far edge reaches z -0.054 at the little-finger side
@@ -4445,6 +4447,9 @@ void gloveParts() {
   // continuous: mFin. The thumb is a piece of its own sewn in at its start: there it begins at the seam.
   float okm = smoothstep(0.75, 1.0, vFing.w);
   float onF = (thumb ? gStep(fu - start, w) : smoothstep(start - 0.002, start + 0.004, fu)) * hand * (1.0 - backPanel);
+  // a triangle spanning the thumb and the palm interpolates the thumb's distance along it from the palm's -1: on the
+  // palm side it is the palm's (there the knit's cords zig-zagged across it)
+  if (thumb && vFing.w < 0.99) onF *= 1.0 - smoothstep(-0.1, -0.35, n.y);
   // the knit's cords: the hand's own (straight across it, per pixel) on the back panels, short of the thumb's seam and
   // in triangles that span two pieces; the finger's or thumb's elsewhere
   gRib = (backPanel > 0.5 || (thumb && (fu < start || vFing.w < 0.99))) ? -p.z + ${f(GLOVE_RIB.k)} * p.x : vFing.z;
@@ -4454,8 +4459,12 @@ void gloveParts() {
   // edge, on a row of stitching): those regions are large and whole, so neighbouring pixels take the same way and the
   // rest is skipped (it was most of the shader's cost). No derivatives inside the branches (gPx is taken above).
   float fFront = 1.0 - gStep(fv + 0.45 * r, w), fSmo = 0.0;
+  // round the thumb's base its frame turns with it (it is rolled toward the palm), so its back panel's knit reached
+  // round onto the hand's palm side there, a jagged strip of knit in the palm's leather (seen under a pistol grip):
+  // within 8-16 mm of the thumb's seam, faces turned toward the palm are the palm's leather
+  if (thumb) fFront = max(fFront, smoothstep(-0.1, -0.35, n.y) * (1.0 - smoothstep(start + 0.008, start + 0.016, fu)));
   if (onF > 0.0) {
-    float fBack = gStep(fv - 0.30 * r, w);
+    float fBack = min(gStep(fv - 0.30 * r, w), 1.0 - fFront);
     float capEdge = vExt.x - 0.0085 - 0.0025 * (1.0 - gSide * gSide);
     float cap = gStep(fu - capEdge, w);
     fSmo = (1.0 - fBack - fFront) + fBack * cap * okm;
