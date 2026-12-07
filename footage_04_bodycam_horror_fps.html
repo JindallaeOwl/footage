@@ -4318,6 +4318,20 @@
         metalness: 0.0, roughness: 0.9, sheen: 1.0, sheenColor: new THREE.Color(0x55534e), sheenRoughness: 0.55
       });
       const f = (x) => x.toFixed(5), K = GLOVE_KNUCKLE, BD = GLOVE_BAND;
+      // The thumb's web (the cloth between thumb and index finger): its folds go with how far the thumb's metacarpal
+      // has closed on the index finger's (the angle between them, 32 degrees at rest; measured on the bench presets:
+      // spread 43, fist 49 with the thumb wrapped down over the fingers, relaxed 27, the pistol's support thumb 12).
+      // TW.web: the crotch, halfway between the thumb's and the index finger's knuckles; the folds run from the
+      // thumb's base toward it.
+      const TW = (() => {
+        const { root, bones, fingers, mc } = makeGloveBones();
+        root.updateMatrixWorld(true);
+        const P = (b) => b.getWorldPosition(new THREE.Vector3());
+        const [t0, t1] = fingers.thumb, base = P(t0), web = P(t1).add(P(fingers.index[0])).multiplyScalar(0.5);
+        return { t0: bones.indexOf(t0), mc: bones.indexOf(mc.index), d: P(t1).sub(base).normalize(), e: P(fingers.index[0]).sub(P(mc.index)).normalize(),
+          rest: Math.acos(P(t1).sub(base).normalize().dot(P(fingers.index[0]).sub(P(mc.index)).normalize())), base, web, close: 20 * Math.PI / 180 };
+      })();
+      const v3 = (v) => `vec3(${f(v.x)}, ${f(v.y)}, ${f(v.z)})`;
       // Colours measured on the reference photo (evenly lit, its white backdrop 246): the knit, the smooth panels and
       // the neoprene all average 40-54 (sRGB), a hair warm (R = G, B 2-5 lower; the neoprene neutral). Black dyed
       // fabric reflects ~3 %, as here: not the 1 % (28) the glove had, which sank every panel into one black. The
@@ -4340,7 +4354,7 @@
         sh.uniforms.gNoiseTex = { value: noiseTex };
         sh.vertexShader = sh.vertexShader
           .replace('#include <skinning_pars_vertex>', '#include <skinning_pars_vertex>\nfloat gAng(mat4 a, mat4 b) { return acos(clamp((dot(normalize(a[0].xyz), normalize(b[0].xyz)) + dot(normalize(a[1].xyz), normalize(b[1].xyz)) + dot(normalize(a[2].xyz), normalize(b[2].xyz)) - 1.0) * 0.5, -1.0, 1.0)); }')
-          .replace('#include <common>', '#include <common>\nattribute vec4 gFing;\nattribute vec4 gJoint;\nattribute vec2 gExt;\nattribute vec4 gBone;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvarying vec4 vFing;\nvarying vec4 vJoint;\nvarying vec2 vExt;\nvarying vec3 vFlex;')
+          .replace('#include <common>', '#include <common>\nattribute vec4 gFing;\nattribute vec4 gJoint;\nattribute vec2 gExt;\nattribute vec4 gBone;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvarying vec4 vFing;\nvarying vec4 vJoint;\nvarying vec2 vExt;\nvarying vec3 vFlex;\nvarying float vThumb;')
           .replace('#include <begin_vertex>', `#include <begin_vertex>
 vRest = position; vRestN = normal; vFing = gFing; vJoint = gJoint; vExt = gExt;
 // how far each of the finger's joints is bent (radians): the angle of the turn between a bone and its parent, both
@@ -4350,6 +4364,14 @@ vFlex = vec3(0.0);
 if (gBone.x != gBone.y) {
   mat4 b0 = getBoneMatrix(gBone.x), b1 = getBoneMatrix(gBone.y), b2 = getBoneMatrix(gBone.z), b3 = getBoneMatrix(gBone.w);
   vFlex = vec3(gAng(b0, b1), gAng(b1, b2), gAng(b2, b3));
+}
+#endif
+// how far the thumb has closed on the index finger past its rest (0 .. 1 at TW.close more), round its web only
+vThumb = 0.0;
+#ifdef USE_SKINNING
+if (distance(position, ${v3(TW.web)}) < 0.04) {
+  vec3 dt = normalize(mat3(getBoneMatrix(${f(TW.t0)})) * ${v3(TW.d)}), di = normalize(mat3(getBoneMatrix(${f(TW.mc)})) * ${v3(TW.e)});
+  vThumb = clamp((${f(TW.rest)} - acos(clamp(dot(dt, di), -1.0, 1.0))) * ${f(1 / TW.close)}, 0.0, 1.0);
 }
 #endif`);
         sh.fragmentShader = sh.fragmentShader
@@ -4361,6 +4383,7 @@ varying vec4 vFing;   // along the finger from its base joint (m), toward its ba
 varying vec4 vJoint;  // the finger's joints along it (m), its radius
 varying vec2 vExt;    // the finger's length, across it (m)
 varying vec3 vFlex;   // how far its joints are bent (radians): vJoint's three
+varying float vThumb; // how far the thumb has closed on the index finger (0 at rest .. 1)
 float mRib, mSmo, mPal, mNeo, mFin, gGroove, gThread, gPx, gSide, gJs, gFl, gCord, gRib;
 float gO, gPanelD, gTop;   // on the back of the hand: distance from the pad's outline, from the panels' edge; how much the point is on the back
 uniform highp sampler3D gNoiseTex;
@@ -4533,9 +4556,26 @@ float gloveHeight() {
     gGroove = max(gGroove, mFin * under * cr * 0.7 * min(deep, 1.0) * side);
     float ridge = exp(-pow((sc - 0.0013) / 0.0006, 2.0)) + exp(-pow((sc + 0.0013) / 0.0006, 2.0)) + 0.6 * exp(-pow((sc - 0.0040) / 0.0008, 2.0)) + 0.6 * exp(-pow((sc + 0.0040) / 0.0008, 2.0));
     H += mFin * under * bend * 0.00022 * ridge * vary;
+    // and finer wrinkles between them, short and broken (~0.8 mm apart, a few mm long): only where they are 3 px or
+    // more apart, closer they would shimmer
+    float micro = 1.0 - smoothstep(0.00018, 0.0003, gPx);
+    if (micro > 0.0 && bend > 0.0 && under > 0.0) {
+      float seg = smoothstep(0.45, 0.7, gNoise(p * vec3(900.0, 900.0, 300.0)));
+      H += mFin * under * bend * micro * seg * 0.00007 * sin(sc * ${f(2 * Math.PI / 0.0008)} + 4.0 * gN1) * exp(-pow(s / 0.0045, 2.0));
+    }
     float sa = s + gSide * gSide * 0.0018;
     float fold = exp(-pow((sa - 0.0024) / 0.0011, 2.0)) + 0.6 * exp(-pow((sa + 0.0026) / 0.0010, 2.0));
     H += mFin * back * 0.0003 * fold * (0.7 + 0.6 * gN1) * (1.0 - 0.85 * bend);
+  }
+  // the thumb's web: closed on the index finger its cloth bunches into a few soft folds, from the thumb's base out
+  // toward the crotch, ~2 mm apart, wandering a little; stretched (spread, or the fist's thumb wrapped down) it is taut
+  if (vThumb > 0.0) {
+    vec3 ax = ${v3(TW.web.clone().sub(TW.base).normalize())}, rel = p - ${v3(TW.base)};
+    float along = dot(rel, ax) * ${f(1 / TW.web.distanceTo(TW.base))};
+    vec3 off = rel - ax * dot(rel, ax);
+    float q = dot(off, normalize(cross(ax, normalize(vRestN)))) + 0.0006 * (gN1 - 0.5);
+    float env = smoothstep(0.25, 0.55, along) * (1.0 - smoothstep(0.95, 1.1, along)) * (1.0 - smoothstep(0.007, 0.013, length(off)));
+    H += vThumb * env * 0.00045 * (0.6 + 0.8 * gN1) * sqrt(0.5 + 0.5 * cos(q * ${f(2 * Math.PI / 0.002)}));   // rounded folds, creased between
   }
   return H;
 }
