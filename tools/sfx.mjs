@@ -12,7 +12,6 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = path.join(root, 'footage_04_bodycam_horror_fps.html');
 const outDir = path.join(root, 'assets', 'sfx');
 const dlDir = process.argv[2];
 if (!dlDir) { console.error('usage: node tools/sfx.mjs <download-dir>'); process.exit(1); }

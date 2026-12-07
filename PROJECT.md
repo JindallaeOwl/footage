@@ -1,10 +1,10 @@
 # FOOTAGE_04 — 바디캠 공포 FPS 작업 기록
 
 폐병원(St. Jude Annex, Ward 04)을 바디캠 시점으로 돌아다니며 괴물을 피하고 쏘는 1인칭 공포 게임입니다.
-Three.js 기반이며 HTML 파일 하나로 동작합니다. 모델과 텍스처는 코드로 만듭니다. 총, 슬라이드, 탄창, 탄피 소리와 방 울림은 CC0 녹음을 HTML 안에 넣었고([assets/sfx/CREDITS.md](assets/sfx/CREDITS.md)), 나머지 소리는 코드로 합성합니다.
+Three.js 기반이며 HTML 파일 하나와 `assets/` 폴더로 동작합니다. 모델과 텍스처는 코드로 만듭니다. 총, 슬라이드, 탄창, 탄피 소리와 방 울림은 CC0 녹음을 `assets/sfx-data.js`에 넣었고([assets/sfx/CREDITS.md](assets/sfx/CREDITS.md)), 나머지 소리는 코드로 합성합니다.
 
 - 파일: [footage_04_bodycam_horror_fps.html](footage_04_bodycam_horror_fps.html)
-- 실행: 파일을 브라우저로 열기만 하면 됩니다. Three.js 0.160은 unpkg에서 불러오므로 인터넷 연결이 필요합니다.
+- 실행: HTML 파일을 브라우저로 열면 됩니다. 녹음 소리는 `assets/sfx-data.js`에서 불러오므로 `assets/` 폴더가 HTML과 같은 곳에 있어야 합니다(HTML만 옮기면 소리 없이 돌아감). Three.js 0.160은 unpkg에서 불러오므로 인터넷 연결이 필요합니다.
 - 조작:
   - 이동: WASD, 달리기: Shift
   - 시점: 마우스, 조준(총 올리기): 우클릭 누르고 있기, 사격: 좌클릭
