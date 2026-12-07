@@ -7222,6 +7222,7 @@ float gloveHeight() {
       readJoint() {
         const j = this.joints[this.sel];
         if (!j) return;
+        this.trans = null; this.play = null; this.updatePlayBtn(); // a gizmo turn takes the hand over
         const b = j.bone.userData.base, r = this._re || (this._re = new THREE.Euler(0, 0, 0, 'YXZ'));
         r.copy(j.bone.rotation);
         // past 90 degrees of flex the decomposition can flip to the twin angles (x, y, z) = (pi - x, y + pi, z + pi);
@@ -7294,8 +7295,23 @@ float gloveHeight() {
 
       setPose(p) { this.pose = this.copyPose(p); this.syncSliders(); }
       setDrive(d) { this.drive = this.copyDrive(d); this.pose = this.copyPose(coupleHand(this.drive)); this.syncSliders(); }
-      preset(name) { this.play = null; if (this.drives[name]) this.setDrive(this.drives[name]); else this.setPose(this.presets[name]); this.updatePlayBtn(); }
-      startPlay(from, to, dur = 0.6) { this.play = { from, to, dur, t0: performance.now() }; this.updatePlayBtn(); }
+      preset(name) { this.play = null; this.trans = null; if (this.drives[name]) this.setDrive(this.drives[name]); else this.setPose(this.presets[name]); this.updatePlayBtn(); }
+      // a pose button moves the hand from where it is now to the chosen pose instead of jumping (preset() itself stays
+      // instant: the test tools call it). Time and easing measured on Hand Test II's pose changes (18.2, 18.9, 19.7,
+      // 27.5, 28.45 s; each frame's difference to the end frame as progress): 5-95% of the change takes 0.25-0.43 s,
+      // median 0.32, speed peaking near the middle and settling softly, which smoothstep over 0.44 s gives. Two coupled
+      // poses blend their drives (the coupling holds on the way), otherwise the joints blend as the game's do.
+      presetMove(name) {
+        const D = this.drives[name], coupled = this.isCoupled();
+        this.play = null; this.updatePlayBtn();
+        this.trans = { name, t0: performance.now(), dur: 0.44, fromDrive: coupled && D ? this.copyDrive(this.drive) : null, fromPose: this.copyPose(this.pose) };
+      }
+      // the shown pose is what the coupling gives for the current drives (not edited by joint sliders or the gizmo)
+      isCoupled() {
+        const C = this.copyPose(coupleHand(this.drive)), P = this.pose;
+        return Math.abs(C.cup - P.cup) < 1e-6 && BENCH_FINGERS.every((n) => C[n].every((x, i) => Math.abs(x - P[n][i]) < 1e-6));
+      }
+      startPlay(from, to, dur = 0.6) { this.trans = null; this.play = { from, to, dur, t0: performance.now() }; this.updatePlayBtn(); }
 
       buildPanel() {
         const P = this.panel = document.createElement('div');
@@ -7305,7 +7321,7 @@ float gloveHeight() {
         const row = (text) => { const d = document.createElement('div'); d.style.cssText = 'margin-top:8px;color:#ccc'; d.textContent = text; P.append(d); return d; };
         row('자세');
         const pre = document.createElement('div'); P.append(pre);
-        for (const name of Object.keys(this.presets)) btn(name, () => this.preset(name), pre);
+        for (const name of Object.keys(this.presets)) btn(name, () => this.presetMove(name), pre);
         row('재생 (A → B → A. 둘 다 연동 자세면 연동 값끼리 섞음, 아니면 지금 게임과 같은 섞기)');
         const sel = () => { const s = document.createElement('select'); s.style.cssText = 'font:12px monospace;margin:2px'; for (const n of Object.keys(this.presets)) s.append(new Option(n, n)); P.append(s); return s; };
         this.selA = sel(); this.selB = sel(); this.selB.value = '주먹';
@@ -7329,7 +7345,7 @@ float gloveHeight() {
           const l = document.createElement('span'); l.style.cssText = 'width:62px'; l.textContent = label;
           const r = document.createElement('input'); r.type = 'range'; r.min = min; r.max = max; r.step = '0.01'; r.style.cssText = 'flex:1';
           const v = document.createElement('span'); v.style.cssText = 'width:42px;text-align:right';
-          r.oninput = () => { this.play = null; this.updatePlayBtn(); set(+r.value); v.textContent = (+r.value).toFixed(2); };
+          r.oninput = () => { this.play = null; this.trans = null; this.updatePlayBtn(); set(+r.value); v.textContent = (+r.value).toFixed(2); };
           d.append(l, r, v); P.append(d);
           this.sliders.push(() => { r.value = get(); v.textContent = (+get()).toFixed(2); });
         };
@@ -7363,6 +7379,13 @@ float gloveHeight() {
       }
 
       draw(r, cam, colour) {
+        if (this.trans) {
+          const T = this.trans, u = Math.min(1, (performance.now() - T.t0) / 1000 / T.dur), w = u * u * (3 - 2 * u);
+          if (u >= 1) this.preset(T.name);
+          else if (T.fromDrive) { this.drive = this.blendDrive(T.fromDrive, this.drives[T.name], w); this.pose = this.copyPose(coupleHand(this.drive)); }
+          else this.pose = this.blend(T.fromPose, this.presets[T.name], w);
+          if (this.trans && performance.now() % 250 < 20) this.syncSliders();
+        }
         if (this.play) {
           const P = this.play, u = ((performance.now() - P.t0) / 1000 / P.dur) % 2;
           const w = u < 1 ? u : 2 - u;
