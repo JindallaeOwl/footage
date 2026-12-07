@@ -4448,7 +4448,7 @@ float gloveHeight() {
       const cuff = byBone[GLOVE_WRIST];
       if (cuff.length) {
         const cz = cuff.map((p) => p[2]), len = pct(cz, 0.9), r = pct(cuff.map(([x, y]) => Math.hypot(x, y)), 0.85);
-        out.push([2, 0, 0, Math.min(len, r * 0.5), 0, 0, Math.max(r * 0.5, len - r), r]);
+        out.push([GLOVE_WRIST, 0, 0, Math.min(len, r * 0.5), 0, 0, Math.max(r * 0.5, len - r), r]); // on the wrist bone (was 2: the wrist before R1b inserted the metacarpals)
       }
       gloveColliders = out;
       return out;
