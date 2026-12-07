@@ -4346,12 +4346,35 @@ float gloveHeight() {
       // angles to them and through nothing; kept after the thumb grew to 46 mm because, set beside the reference fist
       // photo, it crosses the index and middle fingers where the photo's thumb does (refits pulled it up the side)
       thumbWrap: [-0.472, -0.077, 1.703],
-      thumbFlex: [0.95, 0.95], thumbMid: [-1.0, 0.1], thumbTip: [-1.4, 0.45]
+      thumbFlex: [0.95, 0.95], thumbMid: [-1.0, 0.1], thumbTip: [-1.4, 0.45],
+      // Neighbour drag (R2c-1): a finger flexed alone pulls the others along (shared deep flexor, tendon cross-links,
+      // the skin between them). drag[i][j] = how far finger i moves, as a fraction of its own range, per unit that
+      // finger j moves, when j is the only one asked to move. Häger-Ross & Schieber 2000 (J Neurosci 20:8542), right
+      // hand, self-paced: their mean individuation index (how still the others stay, per moved finger: index .982,
+      // middle .937, ring .907, little .943) fixes each column's sum, their stationarity index (how still a finger
+      // stays while others move: .967, .941, .908, .943) each row's; the paper gives no per-pair table, so the split
+      // inside comes from proportional fitting to those sums starting from neighbour 1 : next 0.3 : far 0.1 (their
+      // example, ring moved: little 0.3, middle ~0.2, index ~0.05, matches the shape). The thumb is left out: it barely
+      // follows the fingers (row under 0.01) and the most it pulls is the index, 0.036 (its drive moves along other axes). The drive values below give those slopes back on the bench hand
+      // (tests/hand/drag.mjs FIT=1, measured on each finger's whole flex angle); the ones onto the ring and little fingers
+      // are a little lower because their metacarpals also flex with the palm's cup. Order index, middle, ring, pinky.
+      drag: [[0, 0.059, 0.031, 0.007], [0.038, 0, 0.148, 0.028], [0.020, 0.154, 0, 0.165], [0.005, 0.026, 0.148, 0]]
     };
     function coupleHand(drive) {
       const C = COUPLE, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), out = {};
-      for (const n of ['index', 'middle', 'ring', 'pinky']) {
-        const [m = 0, p = 0, s = 0, tip] = drive[n] || [];
+      const F = ['index', 'middle', 'ring', 'pinky'];
+      // a finger is pulled toward a neighbour that is curled further than it, by the gap: fingers curled together (a
+      // fist, the hook) pull on nothing, and the finger that moves keeps its own drive (the paper scales each finger's
+      // range by its own instructed movement). Only the strongest pull counts, not their sum: the paper moved one finger
+      // at a time, and summing three curled neighbours' pulls bent a pointing index 50 degrees out of a fist, where a
+      // real one points nearly straight (its own extensor).
+      const dragged = (k) => F.map((n, i) => {
+        const own = (drive[n] || [])[k] || 0;
+        return own + Math.max(0, ...F.map((o, j) => C.drag[i][j] * (((drive[o] || [])[k] || 0) - own)));
+      });
+      const dm = dragged(0), dp = dragged(1);
+      for (const [i, n] of F.entries()) {
+        const [, , s = 0, tip] = drive[n] || [], m = dm[i], p = dp[i];
         const mcp = clamp(m * C.mcpMax[n], C.mcpBack, C.mcpMax[n]);
         const pip = clamp(p * C.pipMax, C.pipBack, C.pipMax);
         const dip = clamp(tip ?? pip * C.dipFollow, C.dipBack, C.dipMax);
@@ -4364,8 +4387,7 @@ float gloveHeight() {
       const O = C.thumbOppose, T = C.thumbOpposeTip, W = C.thumbWrap;
       out.thumb = [O[0] * o + W[0] * wr, clamp(T[0] * o - C.thumbFlex[0] * fl, ...C.thumbMid),
         clamp(tip !== undefined ? -tip : T[1] * o - C.thumbFlex[1] * fl, ...C.thumbTip), O[1] * o + W[1] * wr, O[2] * o + W[2] * wr];
-      const fr = (n) => clamp((drive[n] || [])[0] || 0, 0, 1);
-      out.cup = drive.cup ?? (fr('ring') + fr('pinky')) / 2;
+      out.cup = drive.cup ?? (clamp(dm[2], 0, 1) + clamp(dm[3], 0, 1)) / 2;
       return out;
     }
 

@@ -8,7 +8,8 @@
 //   views.png          one pose as glove / wireframe / X-ray from three directions
 //   gizmo.png          a real mouse drag on the gizmo ring of one joint: before / after, and the pose value it wrote
 // plan.json (optional): { "poses": ["펴기", ...], "moves": [["펴기", "주먹", 0.6], ...], "views": [1, 3], "left": false,
-//   "dist": 0.42, "colour": false, "viewsPose": "편하게", "gizmoJoint": "검지 밑마디", "custom": { "name": { pose } } }. Pose names are the bench presets (dev.bench.presets).
+//   "dist": 0.42, "colour": false, "viewsPose": "편하게", "gizmoJoint": "검지 밑마디", "custom": { "name": { pose } },
+//   "customDrives": { "name": { drive } } (coupled poses: moves between them blend the drives) }. Pose names are the bench presets (dev.bench.presets).
 import { chromium } from 'playwright-core';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -41,6 +42,7 @@ await page.evaluate(([plan]) => {
   const d = window.__game.dev, B = d.bench;
   d.hud.style.display = 'none'; B.panel.style.display = 'none';
   Object.assign(B.presets, plan.custom);
+  for (const [k, dr] of Object.entries(plan.customDrives || {})) { B.drives[k] = dr; B.setDrive(dr); B.presets[k] = B.copyPose(B.pose); }
   B.mirror = plan.left; B.applyScale();
   B.S.dist = plan.dist;
   d.S.colour = !!plan.colour; // flat-coloured hand: shading reads better than on the black glove
