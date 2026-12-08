@@ -5,6 +5,7 @@ Three.js 기반이며 HTML 파일 하나와 `assets/` 폴더로 동작합니다.
 
 - 파일: [footage_04_bodycam_horror_fps.html](footage_04_bodycam_horror_fps.html)
 - 실행: HTML 파일을 브라우저로 열면 됩니다. 녹음 소리는 `assets/sfx-data.js`에서 불러오므로 `assets/` 폴더가 HTML과 같은 곳에 있어야 합니다(HTML만 옮기면 소리 없이 돌아감). Three.js 0.160은 unpkg에서 불러오므로 인터넷 연결이 필요합니다.
+- 배포: Vercel(정적 사이트, 빌드 없음). `vercel.json`이 첫 주소(`/`)를 게임 HTML로 연결하고, `.vercelignore`가 작업용 파일(`tests/`, `tools/`, 문서, 소리·얼굴 원본)을 뺍니다. `main`에 merge하면 자동으로 다시 배포됩니다.
 - 조작:
   - 이동: WASD, 달리기: Shift
   - 시점: 마우스, 조준(총 올리기): 우클릭 누르고 있기, 사격: 좌클릭

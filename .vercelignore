@@ -1,0 +1,7 @@
+# Only the game page and the two data scripts it loads are served
+/tests
+/tools
+/RIG_PLAN.md
+/PROJECT.md
+/assets/monster
+/assets/sfx/*.opus
