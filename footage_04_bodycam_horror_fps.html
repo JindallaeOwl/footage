@@ -4008,6 +4008,27 @@
     // zigzag a sharp edge across its cells gives; the shader makes up the difference in the shading, per pixel.
     // The panels stay on the knuckles in a fist (createGloveTemplate): past a knuckle by past[0]..past[1] its finger
     // takes back past[2] of the skin there; past the panels' edge all of it, over `free`.
+    // The fingers' knit back is the top layer where it meets the smooth panels: on the reference photo its edge rolls
+    // down onto the gussets and the fingertip caps, which sit lower with a shadow line at the foot. The roll is about
+    // one cord wide (~1 mm, measured on the photo); the step, the knit's thickness, ~0.8 mm (+-0.3), measured once on the
+    // photo where a finger's outline passes from its cap onto the knit (the knit's edge stands out past the cap's line).
+    // The glove is too dark for the step's slope alone to show: what shows it on the photo is the shadow line at its
+    // foot, ~0.5 mm wide on the lower layer (`shade`, how dark at the seam `dark`).
+    // ease: the width the mesh's rise is spread over (two grid cells; the shader makes up the rest to the crisp roll).
+    const GLOVE_LAP = { step: 0.0008, roll: 0.001, ease: 0.004, shade: 0.0006, dark: 0.55 };
+    // For a point on a finger (rest pose x, y, z; along the finger fu, toward its back fv, the finger's radius R, where
+    // its own piece starts and ends): d, the distance in from the edge of its knit back (- outside, as the shader's
+    // seams: the gussets below 0.30 r, the cap past capEdge); w, how much of the step is there (0 short of the finger's
+    // start and under the hand's back panels, which have their own layer). createGloveMaterial's gloveLap is the same.
+    function gloveLap(x, y, z, fu, fv, R, start, end, thumb) {
+      const r = R * 0.86, side = Math.max(-1, Math.min(1, fv / r));
+      const capEdge = end - 0.0085 - 0.0025 * (1 - side * side);
+      const d = Math.min(fv - 0.30 * r, capEdge - fu);
+      const ss = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+      let w = thumb ? ss(start, start + 0.004, fu) : ss(start - 0.002, start + 0.004, fu);
+      if (y > -0.004 && z < -0.048 && z > -0.125) w *= ss(0, 0.003, glovePanels(x, z).panelD);
+      return { d, w };
+    }
     const GLOVE_PAD = { layer: 0.0010, lift: 0.0025, dome: 0.0008, roll: [0.0012, 0.003], ease: [0.004, 0.005], free: 0.009, past: [0.004, 0.016, 0.6] };
     // where a point (rest-pose x, z) is against the back panels: the pad's frame (u along the knuckle line, w across it
     // toward the wrist), o its signed distance from the pad's outline, panelD from the smooth panels' outer edge
@@ -4289,7 +4310,7 @@
       const nv = pos.length / 3;
       const nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
       const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
-      const fng = new Float32Array(nv * 4), jnt = new Float32Array(nv * 4), ext = new Float32Array(nv * 2), fid = new Int8Array(nv);
+      const fng = new Float32Array(nv * 4), jnt = new Float32Array(nv * 4), ext = new Float32Array(nv * 2), fid = new Int8Array(nv), fPrim = new Array(nv);
       // each finger's chain of bones, for the shader to read its joints' bends off the skinning (see gBone below)
       const CHAIN = [...['index', 'middle', 'ring', 'pinky'].map((n, i) => [1 + i, ...fingers[n].map((b) => bones.indexOf(b))]),
         [...fingers.thumb.map((b) => bones.indexOf(b)), bones.indexOf(fingers.thumb[2])]];
@@ -4383,7 +4404,7 @@
           fng[v * 4] = fu; fng[v * 4 + 1] = q.y; fng[v * 4 + 2] = ribHand + (bestF.ribBase + fu - ribHand) * wf; fng[v * 4 + 3] = 1;
           jnt[v * 4] = bestF.joints[0]; jnt[v * 4 + 1] = bestF.joints[1]; jnt[v * 4 + 2] = bestF.joints[2]; jnt[v * 4 + 3] = bestF.r;
           ext[v * 2] = bestF.end; ext[v * 2 + 1] = q.x;
-          fid[v] = bestF.fid;
+          fid[v] = bestF.fid; fPrim[v] = bestF;
           gbo.set(CHAIN[bestF.fid], v * 4);
         } else { fng[v * 4] = -1; fng[v * 4 + 2] = ribHand; fng[v * 4 + 3] = 1; jnt[v * 4 + 3] = 0.01; ext[v * 2] = 1; fid[v] = -1; }
         allW.set(wb, v * NB);
@@ -4393,6 +4414,26 @@
       for (let t = 0; t < tris.length; t += 3) {
         const a = tris[t], b = tris[t + 1], c = tris[t + 2];
         if (fid[a] !== fid[b] || fid[a] !== fid[c]) fng[a * 4 + 3] = fng[b * 4 + 3] = fng[c * 4 + 3] = 0;
+      }
+      // the fingers' knit back lapped over the gussets and caps (GLOVE_LAP): the mesh rises by its thickness, eased over
+      // `ease` in from the edge (the 2.1 mm grid cannot hold the ~1 mm roll); the shader adds the crisp roll less this,
+      // with the same edge distance and weight (gloveLap). Each vertex is moved out along its normal and the normal
+      // tilted by the rise's slope (worked out across a small step), so the ramp shades as the mesh it is.
+      {
+        const L = GLOVE_LAP, ed = 0.0003, gp = V(0, 0, 0);
+        const rise = (x, y, z, F) => { q.set(x, y, z).applyMatrix4(bInv[F.bone]); const s = gloveLap(x, y, z, F.cum - q.z, q.y, F.r, F.start, F.end, F.fid === 4); return L.step * s.w * sstep(0, L.ease, s.d); };
+        for (let v = 0; v < nv; v++) {
+          const F = fPrim[v];
+          if (!F || fng[v * 4 + 3] < 1) continue;
+          const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2], e0 = rise(x, y, z, F);
+          if (e0 <= 0) continue;
+          gp.set(rise(x + ed, y, z, F) - rise(x - ed, y, z, F), rise(x, y + ed, z, F) - rise(x, y - ed, z, F), rise(x, y, z + ed, F) - rise(x, y, z - ed, F)).multiplyScalar(1 / (2 * ed));
+          const n = V(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]);
+          gp.addScaledVector(n, -gp.dot(n));            // the slope along the surface
+          pos[v * 3] += n.x * e0; pos[v * 3 + 1] += n.y * e0; pos[v * 3 + 2] += n.z * e0;
+          n.sub(gp).normalize();
+          nor[v * 3] = n.x; nor[v * 3 + 1] = n.y; nor[v * 3 + 2] = n.z;
+        }
       }
       // the thumb's base: where the skin hands over palm -> twist helper -> thumb base it did so within one or two
       // vertices, so each took a ~50 degree step and the edge zig-zagged; average the weights with the neighbours a few
@@ -4541,6 +4582,7 @@ varying vec3 vFlex;   // how far its joints are bent (radians): vJoint's three
 varying float vThumb; // how far the thumb has closed on the index finger (0 at rest .. 1)
 float mRib, mSmo, mPal, mNeo, mFin, gGroove, gThread, gPx, gSide, gJs, gFl, gCord, gRib;
 float gO, gPanelD, gTop;   // on the back of the hand: distance from the pad's outline, from the panels' edge; how much the point is on the back
+float gKnitD, gLapW;       // on a finger: distance in from the edge of its knit back (m, - outside it: on the gusset or the cap); how much of its step is there
 uniform highp sampler3D gNoiseTex;
 // value noise (x in lattice cells): the texture's filter blends the 8 lattice values; moving the sample point along
 // a smoothstep within the cell makes the blend smooth across cell edges, as the bump needs (straight blending would
@@ -4614,6 +4656,7 @@ void gloveParts() {
   // edge, on a row of stitching): those regions are large and whole, so neighbouring pixels take the same way and the
   // rest is skipped (it was most of the shader's cost). No derivatives inside the branches (gPx is taken above).
   float fFront = 1.0 - gStep(fv + 0.45 * r, w), fSmo = 0.0;
+  gKnitD = 1.0; gLapW = 0.0;
   // round the thumb's base its frame turns with it (it is rolled toward the palm), so its back panel's knit reached
   // round onto the hand's palm side there, a jagged strip of knit in the palm's leather (seen under a pistol grip):
   // within 8-16 mm of the thumb's seam, faces turned toward the palm are the palm's leather
@@ -4624,7 +4667,11 @@ void gloveParts() {
     float cap = gStep(fu - capEdge, w);
     fSmo = (1.0 - fBack - fFront) + fBack * cap * okm;
     gGroove = (gLine(fv - 0.30 * r, 0.00028, w) + gLine(fv + 0.45 * r, 0.00028, w)) * onF + gLine(fu - capEdge, 0.0003, w) * (1.0 - fFront) * mFin;
-    float l = gLine(fu - capEdge - 0.0012, 0.00015, w) * (1.0 - fFront) * mFin;
+    // the knit back is the top layer (GLOVE_LAP): lapped over the gussets and over the cap's edge (as gloveLap)
+    gKnitD = min(fv - 0.30 * r, capEdge - fu);
+    gLapW = (thumb ? smoothstep(start, start + 0.004, fu) : smoothstep(start - 0.002, start + 0.004, fu)) * smoothstep(0.0, 0.003, panelD);
+    // the cap's row of stitching through the knit lapped over it, short of its edge
+    float l = gLine(fu - capEdge + 0.0012, 0.00015, w) * (1.0 - fFront) * mFin;
     if (l > 0.0) gThread = l * gDash(atan(vExt.y, fv) * vJoint.w, w);   // dashed along the arc round the finger
     l = gLine(fv - 0.30 * r - 0.0011, 0.00015, w) * (1.0 - cap) * mFin;
     if (l > 0.0) gThread = max(gThread, l * gDash(fu, w));
@@ -4687,6 +4734,12 @@ float gloveHeight() {
   // seams sunk, stitches raised
   H -= 0.00045 * gGroove;
   H += 0.00012 * gThread;
+  // the fingers' knit back lapped over the gussets and the caps (GLOVE_LAP): a step up of the knit's thickness, its
+  // edge rolling round (convex) down to the seam within \`roll\`; the mesh has risen over \`ease\`, so less that
+  if (gKnitD > 0.0 && gLapW > 0.0) {
+    float rk = 1.0 - clamp(gKnitD * ${f(1 / GLOVE_LAP.roll)}, 0.0, 1.0);
+    H += mFin * gLapW * ${f(GLOVE_LAP.step)} * (1.0 - rk * rk * sqrt(rk) - smoothstep(0.0, ${f(GLOVE_LAP.ease)}, gKnitD));
+  }
   // the back panels' thickness (GLOVE_PAD): the mesh rises over a width eased for its grid; the shading gets the rise
   // as it is, each edge rolling round (convex) into its seam within \`roll\`, less the eased one. The pad's seam sewn
   // in deeper; the padding puffed between each seam and its row of stitching, and pinched by the stitches.
@@ -4760,6 +4813,12 @@ float gH = gloveHeight();
   vec3 base = gCol[0] * mRib * (0.48 + 0.9 * gCord) + gCol[1] * mSmo + gCol[2] * mPal + gCol[3] * mNeo;
   base *= 1.0 + mRib * 0.18 * (gN1 - 0.5);   // the knit's yarn a little uneven
   base *= 1.0 - 0.45 * gGroove;
+  // the lower layer in the knit's shadow at the foot of its lapped edge (GLOVE_LAP.shade)
+  // (under 2 px wide it spreads to 2 px and pales by as much, keeping its average: a thinner line would shimmer)
+  if (gKnitD < 0.0) {
+    float sw = max(${f(GLOVE_LAP.shade)}, 2.0 * gPx);
+    base *= 1.0 - ${f(GLOVE_LAP.dark)} * ${f(GLOVE_LAP.shade)} / sw * mFin * gLapW * (1.0 - smoothstep(0.0, sw, -gKnitD));
+  }
   diffuseColor.rgb = mix(base, gCol[4], gThread * 0.8);
 }`)
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
