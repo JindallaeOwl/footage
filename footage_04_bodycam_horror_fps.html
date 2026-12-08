@@ -2678,6 +2678,7 @@
         this.scene = scene;
         this.shootables = [];
         this.colliders = []; // rotated boxes: { x, z, halfW, halfD, cos, sin, tall }
+        this.magazineColliders = []; // actual wall pieces and doors, including their vertical limits
         this.breakables = new Map(); // mesh.uuid -> breakable descriptor
 
         // 1 = Solid Wall, 0 = Walkable Floor
@@ -2950,6 +2951,65 @@
         wall.userData.materialType = 'concrete';
         this.scene.add(wall);
         this.shootables.push(wall);
+        this.addMagazineCollider(wall);
+      }
+
+      // Static, Y-rotated boxes. Keep window sills/pillars separate so the opening stays open.
+      addMagazineCollider(mesh) {
+        mesh.geometry.computeBoundingBox();
+        mesh.updateWorldMatrix(true, false);
+        const box = mesh.geometry.boundingBox;
+        const center = box.getCenter(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld);
+        const size = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+        const m = mesh.matrixWorld.elements;
+        this.magazineColliders.push({
+          x: center.x, y: center.y, z: center.z,
+          halfW: size.x, halfH: size.y, halfD: size.z, cos: m[0], sin: m[8]
+        });
+      }
+
+      // Project the magazine's oriented bounds onto each wall's axes. This conservative box contact
+      // includes the baseplate and top round; testing just the mesh origin lets their ends enter walls.
+      resolveMagazineCollision(d) {
+        const r = this._magContact || (this._magContact = {
+          center: new THREE.Vector3(), offset: new THREE.Vector3(), rotation: new THREE.Matrix4()
+        });
+        const p = d.mesh.position, half = d.boundsHalf;
+        r.offset.copy(d.boundsCenter).applyQuaternion(d.mesh.quaternion);
+        const m = r.rotation.makeRotationFromQuaternion(d.mesh.quaternion).elements;
+        for (let pass = 0; pass < 4; pass++) {
+          let touched = false;
+          for (const b of this.magazineColliders) {
+            r.center.copy(p).add(r.offset);
+            const dx = r.center.x - b.x, dz = r.center.z - b.z;
+            // Cheap broad phase before projecting all three magazine axes.
+            if (Math.abs(dx) > b.halfW * Math.abs(b.cos) + b.halfD * Math.abs(b.sin) + d.boundsRadius ||
+                Math.abs(dz) > b.halfW * Math.abs(b.sin) + b.halfD * Math.abs(b.cos) + d.boundsRadius ||
+                Math.abs(r.center.y - b.y) > b.halfH + d.boundsRadius) continue;
+            const x = dx * b.cos - dz * b.sin, y = r.center.y - b.y, z = dx * b.sin + dz * b.cos;
+            const ex = Math.abs(m[0] * b.cos - m[2] * b.sin) * half.x +
+              Math.abs(m[4] * b.cos - m[6] * b.sin) * half.y + Math.abs(m[8] * b.cos - m[10] * b.sin) * half.z;
+            const ey = Math.abs(m[1]) * half.x + Math.abs(m[5]) * half.y + Math.abs(m[9]) * half.z;
+            const ez = Math.abs(m[0] * b.sin + m[2] * b.cos) * half.x +
+              Math.abs(m[4] * b.sin + m[6] * b.cos) * half.y + Math.abs(m[8] * b.sin + m[10] * b.cos) * half.z;
+            const px = b.halfW + ex - Math.abs(x), py = b.halfH + ey - Math.abs(y), pz = b.halfD + ez - Math.abs(z);
+            if (px <= 0 || py <= 0 || pz <= 0) continue;
+            let nx = 0, ny = 0, nz = 0, depth;
+            if (px <= py && px <= pz) {
+              const s = Math.sign(x) || 1; nx = s * b.cos; nz = -s * b.sin; depth = px;
+            } else if (pz <= py) {
+              const s = Math.sign(z) || 1; nx = s * b.sin; nz = s * b.cos; depth = pz;
+            } else { ny = Math.sign(y) || 1; depth = py; }
+            p.x += nx * (depth + 0.0001); p.y += ny * (depth + 0.0001); p.z += nz * (depth + 0.0001);
+            const inward = d.vel.x * nx + d.vel.y * ny + d.vel.z * nz;
+            if (inward < 0) {
+              d.vel.x -= 1.25 * inward * nx; d.vel.y -= 1.25 * inward * ny; d.vel.z -= 1.25 * inward * nz;
+              d.ang.multiplyScalar(0.65);
+            }
+            touched = true;
+          }
+          if (!touched) break;
+        }
       }
 
       // A wall cell built from sill, header and two side pillars, leaving a see-through opening along X
@@ -3182,6 +3242,7 @@
         pivot.add(handle);
 
         this.scene.add(pivot);
+        this.addMagazineCollider(door);
         this.addCollider(
           pivot.position.x + Math.sin(openAngle) * 0.52,
           pivot.position.z + Math.cos(openAngle) * 0.52,
@@ -5020,9 +5081,10 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
     // 6. PISTOL, TACTICAL HANDS, CLEAN FLASHLIGHT & TRUE MUZZLE BALLISTICS
     // =========================================================================
     class WeaponSystem {
-      constructor(scene, camera) {
+      constructor(scene, camera, world) {
         this.scene = scene;
         this.camera = camera;
+        this.world = world;
 
         this.pivot = new THREE.Group();
         camera.add(this.pivot);
@@ -5819,6 +5881,10 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
           prevP: null, prevV: new THREE.Vector3(), prevQ: new THREE.Quaternion(),
           vel: new THREE.Vector3(), ang: new THREE.Vector3(), rest: false
         };
+        if (!src.geometry.boundingBox) src.geometry.computeBoundingBox();
+        e.boundsCenter = src.geometry.boundingBox.getCenter(new THREE.Vector3());
+        e.boundsHalf = src.geometry.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+        e.boundsRadius = e.boundsHalf.length();
         this.ejectingMag = e;
         this.droppedMags.push(e);
         if (this.droppedMags.length > 6) this.scene.remove(this.droppedMags.shift().mesh);
@@ -5877,6 +5943,7 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
       }
 
       updateDroppedMags(dt, audio) {
+        if (dt <= 0) return;
         for (const d of this.droppedMags) {
           if (d.sliding) continue;
           const p = d.mesh.position;
@@ -5892,23 +5959,31 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
             }
           }
           if (d.rest) continue;
-          d.vel.y -= 9.8 * dt;
-          p.addScaledVector(d.vel, dt);
-          const w = d.ang.length();
-          if (w > 1e-6) d.mesh.quaternion.premultiply(_q1.setFromAxisAngle(_v1.copy(d.ang).divideScalar(w), w * dt));
-          if (p.y < 0.012) {
-            p.y = 0.012;
-            if (d.vel.y < -0.7) audio.playMagDrop(p, Math.min(1, -d.vel.y / 3));
-            d.vel.y = -d.vel.y * 0.28;
-            d.vel.x *= 0.5;
-            d.vel.z *= 0.5;
-            d.ang.multiplyScalar(0.45);
-            if (Math.abs(d.vel.y) < 0.35) {
-              // lie flat on a side
-              d.rest = true;
-              _v1.set(1, 0, 0).applyQuaternion(d.mesh.quaternion);
-              _q1.setFromUnitVectors(_v1, _v2.set(0, _v1.y >= 0 ? 1 : -1, 0));
-              d.mesh.quaternion.premultiply(_q1);
+          // No point on the bounds advances more than 1 cm per substep (including spin and gravity).
+          // Thin doors must still catch a fast magazine during a long frame.
+          const travel = (d.vel.length() + 9.8 * dt + d.ang.length() * (d.boundsRadius + d.boundsCenter.length())) * dt;
+          const steps = Math.max(1, Math.ceil(dt * 120), Math.ceil(travel / 0.01)), h = dt / steps;
+          for (let step = 0; step < steps && !d.rest; step++) {
+            d.vel.y -= 9.8 * h;
+            p.addScaledVector(d.vel, h);
+            const w = d.ang.length();
+            if (w > 1e-6) d.mesh.quaternion.premultiply(_q1.setFromAxisAngle(_v1.copy(d.ang).divideScalar(w), w * h));
+            this.world.resolveMagazineCollision(d);
+            if (p.y < 0.012) {
+              p.y = 0.012;
+              if (d.vel.y < -0.7) audio.playMagDrop(p, Math.min(1, -d.vel.y / 3));
+              d.vel.y = -d.vel.y * 0.28;
+              d.vel.x *= 0.5;
+              d.vel.z *= 0.5;
+              d.ang.multiplyScalar(0.45);
+              if (Math.abs(d.vel.y) < 0.35) {
+                // lie flat on a side
+                d.rest = true;
+                _v1.set(1, 0, 0).applyQuaternion(d.mesh.quaternion);
+                _q1.setFromUnitVectors(_v1, _v2.set(0, _v1.y >= 0 ? 1 : -1, 0));
+                d.mesh.quaternion.premultiply(_q1);
+                this.world.resolveMagazineCollision(d); // settling onto its side also changes the wall clearance
+              }
             }
           }
         }
@@ -7148,7 +7223,7 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         this.destruction = new DestructionSystem(this.scene);
         const halfTan = (deg) => Math.tan(THREE.MathUtils.degToRad(deg) / 2);
         this.destruction.vmFovScale = halfTan(this.vmPass.vmCamera.fov) / halfTan(this.camera.fov);
-        this.weapon = new WeaponSystem(this.scene, this.camera);
+        this.weapon = new WeaponSystem(this.scene, this.camera, this.world);
         this.vmPass.vmLightScale.push([this.weapon.muzzleLight, this.weapon.vmFlashScale, 0]);
         this.monster = new HorrorEntity(this.scene, this.world);
         this.title = new TitleScene(this);

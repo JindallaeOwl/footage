@@ -39,7 +39,7 @@ await page.addInitScript(() => {
 page.setDefaultTimeout(180000);
 await page.goto(pathToFileURL(file).href, { timeout: 180000 });
 await page.waitForFunction(() => window.__game, null, { timeout: 90000 });
-check('game initialises, start text updated', (await page.textContent('#start-action')) === 'CLICK TO INITIALIZE CAM-04');
+check('game initialises, start button enabled', (await page.textContent('#start-action')).trim() === '▸ START' && await page.isEnabled('#start-action'));
 
 // ---- windows ----
 // Fire at each window from the corridor using the real weapon code
@@ -138,7 +138,7 @@ console.log(`      path search average ${chase.avgMs.toFixed(2)} ms over ${chase
 
 // ---- start, pause, death, restart ----
 await page.evaluate(() => { window.__game.resetPlayer(); });
-await page.click('#start-overlay');
+await page.click('#start-action');
 await page.waitForTimeout(600);
 check('start click locks and plays', await page.evaluate(() => window.__game.isPlaying));
 await page.screenshot({ path: shots + 'play.png' });
@@ -204,3 +204,4 @@ for (const [name, yaw] of [['window-left', Math.PI / 2 - 0.55], ['window-right',
 check('no page or console errors', errors.every((e) => /fake failure/.test(e)), JSON.stringify(errors.slice(0, 5)));
 await browser.close();
 console.log(`\n${results.filter(Boolean).length}/${results.length} checks passed`);
+if (results.some(ok => !ok)) process.exitCode = 1;
