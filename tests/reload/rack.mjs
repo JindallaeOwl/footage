@@ -15,7 +15,7 @@ page.setDefaultTimeout(180000);
 await page.goto(pathToFileURL(file).href, { timeout: 180000 });
 await page.waitForFunction(() => window.__game);
 await page.evaluate(([type, tweak]) => {
-  document.querySelectorAll('.overlay, #hud-osd').forEach((e) => e.classList.add('hidden'));
+  document.querySelectorAll('.overlay, #hud-osd').forEach((e) => e.classList.add('hidden')); if (window.__game && window.__game.title && window.__game.title.active) window.__game.title.stop(); // the title scene hides the viewmodel
   const g = window.__game, w = g.weapon, THREE = g.__THREE;
   if (tweak) new Function('w', 'g', tweak)(w, g);
   g.monster.update = () => ({ proximity: 0, glitch: 0, illuminated: false, dist: 20 });

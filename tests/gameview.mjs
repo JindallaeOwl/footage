@@ -10,7 +10,7 @@ await page.waitForFunction(() => window.__game);
 await page.evaluate((bright) => {
   const g = window.__game, THREE = g.__THREE;
   g.monster.update = () => ({ proximity: 0, glitch: 0, illuminated: false, dist: 20 });
-  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden'));
+  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden')); if (window.__game && window.__game.title && window.__game.title.active) window.__game.title.stop(); // the title scene hides the viewmodel
   g.resetPlayer();
   g.playerPos.set(0, 1.56, (9 - 11) * 3.2);
   if (bright === '1') {

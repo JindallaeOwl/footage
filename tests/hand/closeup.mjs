@@ -20,7 +20,7 @@ await page.evaluate(() => {
   const d = window.__game.dev, T = window.__game.__THREE;
   d._realR = d.mats.R; d._tanR = new T.MeshStandardMaterial({ color: 0xc8b49a, roughness: 0.75 });
   d.bench.panel.style.display = 'none'; d.hud.style.visibility = 'hidden';
-  document.querySelectorAll('.overlay, #hud-osd').forEach((e) => e.classList.add('hidden'));
+  document.querySelectorAll('.overlay, #hud-osd').forEach((e) => e.classList.add('hidden')); if (window.__game && window.__game.title && window.__game.title.active) window.__game.title.stop(); // the title scene hides the viewmodel
 });
 const tmp = path.resolve(path.dirname(out), '_cu');
 fs.mkdirSync(tmp, { recursive: true });

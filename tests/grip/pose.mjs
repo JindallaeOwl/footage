@@ -20,7 +20,7 @@ const fitSrc = fs.readFileSync(fileURLToPath(new URL('../gripfit.js', import.met
 await p.evaluate((fitSrc) => {
   const g = window.__game, THREE = g.__THREE, w = g.weapon;
   g.monster.update = () => ({ proximity: 0, glitch: 0, illuminated: false, dist: 20 });
-  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden'));
+  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden')); if (window.__game && window.__game.title && window.__game.title.active) window.__game.title.stop(); // the title scene hides the viewmodel
   g.resetPlayer();
   g.playerPos.set(0, 1.56, (9 - 11) * 3.2);
   const h = new THREE.HemisphereLight(0xffffff, 0x666666, 2.4); h.layers.enableAll(); g.scene.add(h);

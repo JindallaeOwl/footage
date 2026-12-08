@@ -19,7 +19,7 @@ if (!ok) { console.log('game failed to init'); await browser.close(); process.ex
 await page.evaluate(() => {
   const g = window.__game;
   g.monster.update = () => ({ proximity: 0, glitch: 0, illuminated: false, dist: 20 });
-  document.querySelectorAll('.overlay, #hud-osd').forEach((e) => e.classList.add('hidden'));
+  document.querySelectorAll('.overlay, #hud-osd').forEach((e) => e.classList.add('hidden')); if (window.__game && window.__game.title && window.__game.title.active) window.__game.title.stop(); // the title scene hides the viewmodel
 });
 await page.waitForTimeout(600);
 const stats = await page.evaluate((tweak) => {

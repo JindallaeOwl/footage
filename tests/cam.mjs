@@ -10,7 +10,7 @@ const r = await page.evaluate(() => {
   const g = window.__game;
   g.monster.update = () => ({ proximity: 0, glitch: 0, illuminated: false, dist: 20 });
   g.isPlaying = true;
-  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden'));
+  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden')); if (window.__game && window.__game.title && window.__game.title.active) window.__game.title.stop(); // the title scene hides the viewmodel
   g.pauseOverlay.classList.add('hidden');
   g.clock.getDelta = () => 1 / 60;
   const step = (n) => { for (let i = 0; i < n; i++) g.animate(); };

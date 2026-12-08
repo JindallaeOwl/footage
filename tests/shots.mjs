@@ -9,7 +9,7 @@ await page.waitForFunction(() => window.__game);
 await page.evaluate(() => {
   const g = window.__game;
   g.monster.update = () => ({ proximity: 0, glitch: 0, illuminated: false, dist: 20 });
-  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden'));
+  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden')); if (window.__game && window.__game.title && window.__game.title.active) window.__game.title.stop(); // the title scene hides the viewmodel
   g.camPass.uniforms.uTime.value = 0;
 });
 const scenes = [

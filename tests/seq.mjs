@@ -26,7 +26,7 @@ await page.evaluate(([bright, FPS, tweak]) => {
   window.requestAnimationFrame = () => 0; // stop the real loop; we drive animate() by hand
   g.monster.update = () => ({ proximity: 0, glitch: 0, illuminated: false, dist: 20 });
   g.audio.init(g.world.fluorescentPos);
-  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden'));
+  document.querySelectorAll('.overlay').forEach((e) => e.classList.add('hidden')); if (window.__game && window.__game.title && window.__game.title.active) window.__game.title.stop(); // the title scene hides the viewmodel
   g.resetPlayer();
   g.playerPos.set(0, 1.56, (9 - 11) * 3.2);
   g.isPlaying = true;
