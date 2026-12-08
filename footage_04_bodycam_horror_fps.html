@@ -152,6 +152,81 @@
       letter-spacing: 0.26em;
       margin-bottom: 18px;
     }
+
+    /* Title menu: over the live title scene (the dropped bodycam), left aligned */
+    .overlay.title-menu {
+      align-items: flex-start;
+      text-align: left;
+      cursor: default;
+      padding: 0 0 0 9.4vw;
+      background: linear-gradient(90deg, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.3) 42%, rgba(0, 0, 0, 0) 60%);
+    }
+    .tm-ttl {
+      position: relative;
+      margin: 0 0 56px;
+      font-size: 72px;
+      font-weight: 400;
+      letter-spacing: 0.32em;
+      color: #e2e5df;
+      cursor: default;
+      animation: tmFlick 5s steps(1) infinite;
+    }
+    .tm-ttl::before, .tm-ttl::after { content: attr(data-text); position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+    .tm-ttl:hover { animation: tmJit 0.18s steps(2) infinite; }
+    .tm-ttl:hover::before { opacity: 0.75; color: #ff5c5c; animation: tmSl1 0.5s steps(4) infinite; }
+    .tm-ttl:hover::after { opacity: 0.65; color: #4dffd2; animation: tmSl2 0.42s steps(3) infinite; }
+    @keyframes tmFlick { 0%, 90%, 100% { opacity: 1; transform: none; text-shadow: none; } 91% { opacity: 0.6; transform: translateX(3px); text-shadow: -2px 0 rgba(255, 60, 60, 0.55), 2px 0 rgba(60, 255, 200, 0.45); } 93% { opacity: 1; transform: translateX(-2px); } 96% { opacity: 0.8; transform: none; } }
+    @keyframes tmJit { 0% { transform: translate(1px, 0); } 50% { transform: translate(-1px, 1px); } }
+    @keyframes tmSl1 { 0% { clip-path: inset(10% 0 70% 0); transform: translateX(-5px); } 33% { clip-path: inset(30% 0 62% 0); transform: translateX(4px); } 66% { clip-path: inset(18% 0 66% 0); transform: translateX(-3px); } 100% { clip-path: inset(4% 0 80% 0); transform: translateX(5px); } }
+    @keyframes tmSl2 { 0% { clip-path: inset(25% 0 60% 0); transform: translateX(4px); } 50% { clip-path: inset(5% 0 82% 0); transform: translateX(-4px); } 100% { clip-path: inset(15% 0 70% 0); transform: translateX(3px); } }
+    .tm-list { display: flex; flex-direction: column; gap: 12px; width: 300px; }
+    #tm-main, #tm-settings { min-height: 164px; } /* the title stays put when the panel swaps */
+    #tm-settings { width: 380px; }
+    .tm-list.hidden { display: none; }
+    .tm-btn {
+      font: inherit;
+      font-size: 15px;
+      letter-spacing: 0.22em;
+      text-align: left;
+      padding: 14px 24px;
+      cursor: pointer;
+      color: #a9ada7;
+      background: transparent;
+      border: 1px solid rgba(185, 190, 184, 0.18);
+      transition: letter-spacing 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .tm-btn.tm-primary { color: #e2e5df; background: rgba(12, 13, 12, 0.6); border-color: rgba(185, 190, 184, 0.45); }
+    .tm-btn:hover, .tm-btn:focus-visible {
+      outline: none;
+      border-color: rgba(214, 58, 58, 0.7);
+      color: #e04a4a;
+      text-shadow: 0 0 8px rgba(224, 40, 40, 0.45);
+      letter-spacing: 0.3em;
+      animation: tmBtnFlick 0.25s steps(2) 1;
+    }
+    .tm-btn:disabled { pointer-events: none; opacity: 0.6; }
+    @keyframes tmBtnFlick { 0% { opacity: 0.4; } 50% { opacity: 1; } 75% { opacity: 0.7; } }
+    .tm-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 24px;
+      font-size: 13px;
+      letter-spacing: 0.2em;
+      color: #a9ada7;
+      border: 1px solid rgba(185, 190, 184, 0.18);
+      background: rgba(12, 13, 12, 0.6);
+    }
+    .tm-row .tm-btn { padding: 4px 10px; font-size: 13px; letter-spacing: 0.16em; color: #e2e5df; border-color: rgba(185, 190, 184, 0.45); }
+    .tm-row .tm-btn:hover, .tm-row .tm-btn:focus-visible { letter-spacing: 0.16em; }
+    .tm-row input[type=range] { flex: 1; min-width: 0; accent-color: #c9ccc6; }
+    .tm-val { min-width: 3.2em; text-align: right; color: #e2e5df; }
+    .tm-note { margin-top: 20px; max-width: 420px; font-size: 11px; line-height: 1.8; letter-spacing: 0.12em; color: rgba(160, 165, 158, 0.7); }
+    .tm-note:empty { display: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .tm-ttl, .tm-ttl:hover, .tm-ttl:hover::before, .tm-ttl:hover::after, .tm-btn:hover { animation: none; }
+    }
   </style>
   <script type="importmap">
     {
@@ -177,13 +252,19 @@
   <!-- Static Burst Canvas -->
   <canvas id="static-canvas"></canvas>
 
-  <!-- Start Screen -->
-  <div id="start-overlay" class="overlay">
-    <div class="overlay-tag">ARCHIVE // ST. JUDE ANNEX // WARD 04</div>
-    <div id="start-action" class="overlay-action">LOADING FEED...</div>
-    <div id="start-hints" class="overlay-hints">
-      WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; Mouse Look &nbsp;&middot;&nbsp; RMB Aim &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
+  <!-- Title Screen: menu over the live title scene -->
+  <div id="start-overlay" class="overlay title-menu">
+    <h1 id="tm-title" class="tm-ttl" data-text="FOOTAGE">FOOTAGE</h1>
+    <div id="tm-main" class="tm-list">
+      <button id="start-action" class="tm-btn tm-primary" disabled>LOADING...</button>
+      <button id="tm-open-settings" class="tm-btn">SETTINGS</button>
     </div>
+    <div id="tm-settings" class="tm-list hidden">
+      <div class="tm-row"><span>AIM</span><button id="set-aim" class="tm-btn">HOLD</button></div>
+      <div class="tm-row"><span>SENSITIVITY</span><input id="set-sens" type="range" min="0.3" max="3" step="0.05" value="1"><span id="set-sens-val" class="tm-val">1.00</span></div>
+      <button id="tm-close-settings" class="tm-btn">&lsaquo; BACK</button>
+    </div>
+    <div id="start-hints" class="tm-note"></div>
   </div>
 
   <!-- Pause / Re-Lock Screen -->
@@ -7096,8 +7177,10 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         this.clockTick = 0;
 
         this.resetPlayer();
+        this.settings = this.loadSettings();
         this.bindEvents();
         this.title.start();
+        this.osdEl.classList.add('visible'); // the REC stamp shows over the title too
         this.updateOSDClock();
 
         // Compile every shader up front (incl. the parked muzzle smoke) so the first shot does not stutter
@@ -7358,8 +7441,51 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         }
       }
 
+      // Settings (title menu): aim on hold or toggle, mouse sensitivity. Kept in localStorage.
+      loadSettings() {
+        const d = { aimToggle: false, sens: 1 };
+        try { return Object.assign(d, JSON.parse(localStorage.getItem('footage.settings') || '{}')); } catch (e) { return d; }
+      }
+
+      saveSettings() {
+        try { localStorage.setItem('footage.settings', JSON.stringify(this.settings)); } catch (e) { /* private mode */ }
+      }
+
+      bindTitleMenu() {
+        const $ = (id) => document.getElementById(id);
+        const main = $('tm-main'), panel = $('tm-settings'), aim = $('set-aim'), sens = $('set-sens'), sensVal = $('set-sens-val');
+        const show = (settings) => { main.classList.toggle('hidden', settings); panel.classList.toggle('hidden', !settings); };
+        const draw = () => {
+          aim.textContent = this.settings.aimToggle ? 'TOGGLE' : 'HOLD';
+          sens.value = this.settings.sens;
+          sensVal.textContent = (+this.settings.sens).toFixed(2);
+        };
+        draw();
+        $('start-action').addEventListener('click', () => this.requestLock());
+        $('tm-open-settings').addEventListener('click', () => show(true));
+        $('tm-close-settings').addEventListener('click', () => show(false));
+        aim.addEventListener('click', () => { this.settings.aimToggle = !this.settings.aimToggle; draw(); this.saveSettings(); });
+        sens.addEventListener('input', () => { this.settings.sens = +sens.value; draw(); this.saveSettings(); });
+
+        // hovering the title scrambles it and decodes it back letter by letter
+        const title = $('tm-title'), word = 'FOOTAGE', glyphs = '#%&@$/\\|=+<>01_';
+        let timer = null;
+        title.addEventListener('mouseenter', () => {
+          if (timer) return;
+          let f = 0;
+          timer = setInterval(() => {
+            const done = Math.floor(++f / 3);
+            let t = '';
+            for (let i = 0; i < word.length; i++) t += i < done ? word[i] : glyphs[Math.floor(Math.random() * glyphs.length)];
+            title.textContent = t;
+            title.dataset.text = t;
+            if (done >= word.length) { clearInterval(timer); timer = null; }
+          }, 32);
+        });
+      }
+
       bindEvents() {
-        this.startOverlay.addEventListener('click', () => this.requestLock());
+        this.bindTitleMenu();
         this.pauseOverlay.addEventListener('click', () => this.requestLock());
         // The death screen stays up until the lock succeeds, so a failed request can be retried
         this.deathOverlay.addEventListener('click', () => this.requestLock());
@@ -7395,7 +7521,7 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
           this.mouseDY += dy;
 
           // Mouse sets the look target; the camera eases toward it each frame and the gun leads
-          const sens = 0.00205;
+          const sens = 0.00205 * this.settings.sens;
           this.lookYaw -= dx * sens;
           this.lookPitch = THREE.MathUtils.clamp(this.lookPitch - dy * sens, -1.08, 1.08);
         });
@@ -7417,10 +7543,10 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
             this.camPitch += climb;
             this.hitShake = Math.max(this.hitShake, SHOT_SHAKE);
           }
-          else if (e.button === 2) this.weapon.aiming = true;
+          else if (e.button === 2) this.weapon.aiming = this.settings.aimToggle ? !this.weapon.aiming : true;
         });
         window.addEventListener('mouseup', (e) => {
-          if (e.button === 2) this.weapon.aiming = false;
+          if (e.button === 2 && !this.settings.aimToggle) this.weapon.aiming = false;
         });
         window.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -8205,7 +8331,9 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         if (qs.has('dev') && qs.has('bench')) { window.__game.dev.enter(); window.__game.dev.bench.show(true); }
         window.__game.__THREE = THREE; // for the test harness
         window.__game.__HAND_BOUNCE = HAND_BOUNCE;
-        document.getElementById('start-action').textContent = 'CLICK TO INITIALIZE CAM-04';
+        const startBtn = document.getElementById('start-action');
+        startBtn.textContent = '\u25B8 START';
+        startBtn.disabled = false;
       } catch (err) {
         console.error('Initialization failed:', err);
       }
