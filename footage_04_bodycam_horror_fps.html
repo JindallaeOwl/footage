@@ -972,7 +972,8 @@
         uDamage: { value: 0 },
         uFlash: { value: 0 },
         uExposure: { value: 1.18 },
-        uLensBoost: { value: 0 } // extra barrel for the title screen's lens
+        uLensBoost: { value: 0 }, // extra barrel for the title screen's lens
+        uGrainBoost: { value: 0 } // heavier sensor noise for the title screen
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -991,6 +992,7 @@
         uniform float uFlash;
         uniform float uExposure;
         uniform float uLensBoost;
+        uniform float uGrainBoost;
         varying vec2 vUv;
 
         float rand(vec2 co) {
@@ -1108,6 +1110,13 @@
           float grainA = noise * (0.068 * shadowMask + interference * 0.14);
           float grainB = noise * (0.040 + shadowMask * 0.036 + interference * 0.17);
           col += mix(grainA, grainB, uVhsMix);
+          // Title screen: a pushed-ISO look, coarser blotchy grain with a little colour noise, in the lit parts too
+          if (uGrainBoost > 0.001) {
+            vec2 gc = floor(vUv * vec2(560.0, 315.0)) + fract(uTime * 23.3) * 97.0;
+            float g2 = rand(gc) - 0.5;
+            vec3 chroma = vec3(rand(gc + 11.3), rand(gc + 27.1), rand(gc + 43.7)) - 0.5;
+            col += uGrainBoost * ((noise * 0.07 + g2 * 0.09) * (0.55 + 0.6 * shadowMask) + chroma * 0.025);
+          }
 
           // Mode B: Fine Analog Scanlines
           if (uVhsMix > 0.01) {
@@ -7019,6 +7028,7 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         w.setFlashlight(w.flashlightOn);
         g.camPass.uniforms.uExposure.value = DualCamShader.uniforms.uExposure.value;
         g.camPass.uniforms.uLensBoost.value = 0;
+        g.camPass.uniforms.uGrainBoost.value = 0;
         if (this.head) this.head.root.visible = false;
         this.glitch = 0;
       }
@@ -7037,6 +7047,7 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         cam.updateMatrixWorld();
         g.camPass.uniforms.uExposure.value = TITLE_EXPOSURE;
         g.camPass.uniforms.uLensBoost.value = TITLE_LENS;
+        g.camPass.uniforms.uGrainBoost.value = 1;
 
         if (t >= m.until) {
           const go = { wait: ['in', 0.09], in: ['stare', R(0.45, 0.8)], stare: ['shake', R(1.4, 2.1)], shake: ['out', 0.09], out: ['tail', R(0.25, 0.45)], tail: ['wait', R(4, 8)] }[m.phase];
