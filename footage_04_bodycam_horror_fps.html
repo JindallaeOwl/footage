@@ -4961,7 +4961,13 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
       // little ~25 by three methods), and is pulled mcLink of the way toward a neighbour that is flexed further (the
       // ring and little metacarpals sit on the same carpal bone, the hamate, tied by ligaments). mcLink is an estimate
       // (borrowed from the neighbour drag's 1 : 0.3), not measured: nothing in the videos flexes one little finger alone.
-      mcLink: 0.3
+      mcLink: 0.3,
+      // Thumb base with its flex (R2c-3): curling the thumb's two outer joints draws its base a little across the palm
+      // (the long flexor crosses the base joint too, and the ball of the thumb gathers in), thumbFlexBase of the oppose
+      // swing per unit of flex. An estimate fitted by eye: Hand Test II never flexes the thumb alone (where it folds in,
+      // 21.1-21.5 s, the swing comes mostly from the base with the outer joints near straight, and the whole hand turns
+      // at the same time), and no paper found gives the ratio. Fades out with wrap, whose fist was fitted on its own.
+      thumbFlexBase: 0.12
     };
     function coupleHand(drive) {
       const C = COUPLE, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), out = {};
@@ -4986,10 +4992,11 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         const yaw = free * (1 - f) + (C.converge[n] - rest) * f;
         out[n] = [-mcp, -pip, -dip, yaw];
       }
-      const [o = 0, fl = 0, wr = 0, tip] = drive.thumb || [];
+      const [o0 = 0, fl = 0, wr = 0, tip] = drive.thumb || [];
+      const o = o0 + C.thumbFlexBase * clamp(fl, 0, 1) * (1 - clamp(wr, 0, 1));   // the base's swing (o0: the outer joints')
       const O = C.thumbOppose, T = C.thumbOpposeTip, W = C.thumbWrap;
-      out.thumb = [O[0] * o + W[0] * wr, clamp(T[0] * o - C.thumbFlex[0] * fl, ...C.thumbMid),
-        clamp(tip !== undefined ? -tip : T[1] * o - C.thumbFlex[1] * fl, ...C.thumbTip), O[1] * o + W[1] * wr, O[2] * o + W[2] * wr];
+      out.thumb = [O[0] * o + W[0] * wr, clamp(T[0] * o0 - C.thumbFlex[0] * fl, ...C.thumbMid),
+        clamp(tip !== undefined ? -tip : T[1] * o0 - C.thumbFlex[1] * fl, ...C.thumbTip), O[1] * o + W[1] * wr, O[2] * o + W[2] * wr];
       const cup = drive.cup ?? 0, mf = dm.map((x) => clamp(x, 0, 1));
       for (const [i, n] of F.entries()) {
         const nb = Math.max(mf[i - 1] ?? 0, mf[i + 1] ?? 0), k = mf[i] + C.mcLink * Math.max(0, nb - mf[i]);
