@@ -4331,6 +4331,8 @@
       const bInv = bones.map((b) => b.matrixWorld.clone().invert()), q = V(0, 0, 0);
       const mcLines = Object.entries(GLOVE_FINGERS).map(([n, d]) => [GLOVE_MC[n].base[0], GLOVE_MC[n].base[1], d.at[0], d.at[2]]);
       const e = 0.0005;
+      const otherJoints = Object.fromEntries(Object.keys(fingers).map((n) => ['f:' + n,
+        Object.entries(fingers).filter(([m]) => m !== n).flatMap(([, js]) => js.map((b) => bones.indexOf(b)))]));
       const wb = new Float32Array(bones.length), NB = bones.length, allW = new Float32Array(nv * NB); // weights before the four-bone cut
       for (let v = 0; v < nv; v++) {
         const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
@@ -4351,6 +4353,13 @@
             wb[p.bone] = Math.max(wb[p.bone], e * sh);
             if (sh < 1) wb[0] = Math.max(wb[0], e * (1 - sh));
           }
+        }
+        // skin on a finger follows that finger only: the weights fall off with distance, so a finger's side, 2-3 mm from
+        // its neighbour across the gap, took ~20% of the neighbour's bones and was dragged out into a sheet when that one
+        // moved away alone (the bench gizmo, found by the user). Where a finger is the nearest part, the other fingers'
+        // joint bones let go (the palm's bones, and the palm's own skin, keep their share).
+        if (bestP && bestP.fid !== undefined && bestP.group.startsWith('f:')) {
+          for (const b of otherJoints[bestP.group]) wb[b] = 0;
         }
         // the back panels (knuckle pad, frame, band) are stiff, the pad foam: the fingers' base cones reach in under
         // them, and their bones carried them, so in a fist the pad folded down over every finger and its front edge went
