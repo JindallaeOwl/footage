@@ -30,8 +30,8 @@ body { font-family: P, sans-serif; color: var(--k); background: var(--paper); fo
 .mac .s4 { clip-path: inset(53% 0 30% 0); transform: translateX(0); }
 .mac .s5 { clip-path: inset(70% 0 14% 0); transform: translateX(-2mm); }
 .mac .s6 { clip-path: inset(86% 0 0 0); transform: translateX(1mm); }
-.bgimg { position: absolute; right: 18mm; top: 52mm; width: 135mm; opacity: .26; -webkit-mask-image: radial-gradient(ellipse 58% 62% at 62% 58%, #000 45%, transparent 100%); mask-image: radial-gradient(ellipse 58% 62% at 62% 58%, #000 45%, transparent 100%); }
-.bgimg2 { position: absolute; left: 12mm; top: 0; width: 140mm; opacity: .22; -webkit-mask-image: radial-gradient(ellipse 62% 64% at 60% 45%, #000 45%, transparent 100%); mask-image: radial-gradient(ellipse 62% 64% at 60% 45%, #000 45%, transparent 100%); }
+.bgimg { position: absolute; right: 18mm; top: 52mm; width: 135mm; opacity: .4; -webkit-mask-image: radial-gradient(ellipse 58% 62% at 62% 58%, #000 45%, transparent 100%); mask-image: radial-gradient(ellipse 58% 62% at 62% 58%, #000 45%, transparent 100%); }
+.bgimg2 { position: absolute; left: 12mm; top: 0; width: 140mm; opacity: .36; -webkit-mask-image: radial-gradient(ellipse 62% 64% at 60% 45%, #000 45%, transparent 100%); mask-image: radial-gradient(ellipse 62% 64% at 60% 45%, #000 45%, transparent 100%); }
 .vs { position: absolute; left: 1mm; top: 80mm; writing-mode: vertical-rl; font-size: 40pt; font-weight: 900; color: var(--r); letter-spacing: -.02em; line-height: 1; }
 .ask { position: absolute; right: 0; top: 4mm; width: 48mm; font-size: 9.4pt; font-weight: 700; line-height: 1.45; text-align: right; }
 .ask small { display: block; margin-top: 2mm; font-size: 7.2pt; font-weight: 500; color: var(--g); line-height: 1.5; }
@@ -123,7 +123,7 @@ footer .lab { font-weight: 900; color: var(--k); font-size: 7pt; margin-bottom: 
       <div>
         <h3>AI 소프트웨어 개발자 <em>/</em> 연구원</h3>
         <dl class="kv">
-          <dt>하는 일</dt><dd>데이터로 <b>AI 모델을 설계·학습</b>시키고 서비스로 만든다. AI가 정확하고 공정한지 시험하고 고친다.</dd>
+          <dt>하는 일</dt><dd>데이터로 <b>AI 모델을 만들고</b> 서비스로 완성한다.</dd>
           <dt>역량</dt><dd>수학·통계, Python, 문제 해결력, AI 윤리</dd>
           <dt>준비</dt><dd>컴퓨터공학·인공지능학과, 정보처리기사, 대학원</dd>
         </dl>
@@ -131,7 +131,7 @@ footer .lab { font-weight: 900; color: var(--k); font-size: 7pt; margin-bottom: 
       <div>
         <h3>산업공학 엔지니어</h3>
         <dl class="kv">
-          <dt>하는 일</dt><dd>사람·기계·자원이 <b>가장 효율적으로</b> 움직이는 시스템을 설계한다. 공정·물류·품질 관리, 안전한 작업 환경.</dd>
+          <dt>하는 일</dt><dd>사람과 기계가 <b>효율적이고 안전하게</b> 일하는 공정을 설계한다.</dd>
           <dt>역량</dt><dd>수학·통계, 최적화, 데이터 분석, 소통 능력</dd>
           <dt>준비</dt><dd>산업(경영)공학과, 품질경영기사, 물류관리사</dd>
         </dl>
@@ -143,29 +143,24 @@ footer .lab { font-weight: 900; color: var(--k); font-size: 7pt; margin-bottom: 
     <div class="h"><span class="no">02</span><h2>미래 전망</h2><span class="rule"></span></div>
     <p>세계경제포럼은 <b>AI·머신러닝 전문가</b>를 가장 빠르게 늘어날 직업 중 하나로 꼽았다.<sup>1</sup> 스마트팩토리가 늘면서 AI와 공정을 함께 아는 <b>산업공학 엔지니어</b>의 역할도 커진다.</p>
     <div class="vsrow">
-      <div class="m"><div class="lab">기계가 맡을 일</div>단순 코드 작성<br>반복 데이터 정리<br>정해진 테스트</div>
+      <div class="m"><div class="lab">기계가 맡을 일</div>반복 작업<br>정해진 계산</div>
       <div class="mid">vs</div>
-      <div class="r"><div class="lab">사람이 맡을 일</div>풀 문제 정하기<br>안전·공정성 판단<br>사람과 기술 잇기</div>
+      <div class="r"><div class="lab">사람이 맡을 일</div>무엇을 풀지 정하기<br>옳고 그름 판단하기</div>
     </div>
   </section>
 
   <section class="c6">
     <div class="h"><span class="no">03</span><h2>사회적 가치</h2><span class="rule"></span></div>
     <div class="vals">
-      <div><span><b>생명을 지키는 기술</b>의료 영상에서 질병을 빨리 찾고 신약 개발을 앞당긴다.</span></div>
-      <div><span><b>모두를 위한 기술</b>음성 인식·번역 AI로 장애인·노인의 생활 장벽을 낮춘다.</span></div>
-      <div><span><b>안전한 일터</b>위험한 일은 기계에게, 사람은 더 안전한 환경에서 일하게 한다.</span></div>
+      <div><span><b>AI 개발자 — 생활을 돕는 기술</b>의료 영상 판독, 음성 인식·번역처럼 사람의 일상을 돕는다.</span></div>
+      <div><span><b>산업공학 엔지니어 — 안전한 일터</b>위험하고 반복적인 일은 기계에 맡기고, 사람은 더 안전하게 일하게 한다.</span></div>
     </div>
   </section>
 
   <section class="c7 review">
     <div class="h"><span class="no">04</span><h2>책 비평</h2><span class="rule"></span></div>
     <p>알파고가 이세돌 9단을 이긴 2016년, 뇌과학자인 저자가 <b>딥러닝</b>, <b>약한 AI와 강한 AI</b>, 일자리의 변화를 쉽게 풀어낸 책. 그리고 끝까지 <b>“그렇다면 인간은 무엇인가”</b>를 묻는다.</p>
-    <dl class="pm">
-      <dt>＋</dt><dd>AI 개념을 뇌과학과 연결해 쉽게 설명하고, 윤리·사회 문제까지 다룬다.</dd>
-      <dt class="minus">－</dt><dd>2016년 책이라 ChatGPT 같은 생성형 AI 이야기는 없다.</dd>
-    </dl>
-    <div class="stars"><span>★★★★☆</span>AI 진로를 꿈꾸는 친구에게 추천</div>
+    <p>AI를 뇌과학과 연결해 설명해서 처음 읽는 사람도 따라가기 쉽다. 다만 2016년에 나온 책이라, 요즘 AI 이야기는 뉴스를 함께 찾아 읽으면 좋다. <b>AI 관련 진로를 고민하는 친구에게 추천.</b></p>
   </section>
 
   <section class="c5 voice">
@@ -183,8 +178,10 @@ footer .lab { font-weight: 900; color: var(--k); font-size: 7pt; margin-bottom: 
   </div>
   <div>
     <div class="lab">출처</div>
-    1. World Economic Forum, 「The Future of Jobs Report 2025」, 2025. &nbsp;2. 김대식, 『김대식의 인간 vs 기계』, 동아시아, 2016.<br>
-    3. 커리어넷(career.go.kr) 직업·학과 정보 &nbsp;※ 배경 그림: 책 표지(동아시아, 들라크루아 「민중을 이끄는 자유의 여신」 변형) 일부를 망점 처리
+    1. World Economic Forum, 「The Future of Jobs Report 2025」, 2025.<br>
+    2. 김대식, 『김대식의 인간 vs 기계』, 동아시아, 2016.<br>
+    3. 커리어넷(career.go.kr) 직업·학과 정보<br>
+    ※ 배경 그림: 책 표지(동아시아) 일부를 망점 처리. 원작은 들라크루아 「민중을 이끄는 자유의 여신」
   </div>
 </footer>
 
