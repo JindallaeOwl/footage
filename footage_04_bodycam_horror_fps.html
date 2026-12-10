@@ -183,7 +183,26 @@
     .tm-main, #tm-settings { min-height: 172px; } /* the heading stays put when the settings panel swaps in */
     .overlay.pause-menu { background: linear-gradient(90deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.45) 42%, rgba(0, 0, 0, 0.25) 100%); }
     .tm-head { margin: 0 0 44px; font-size: 44px; font-weight: 400; letter-spacing: 0.32em; color: #e2e5df; }
-    #tm-settings { width: 380px; }
+    #tm-settings { width: 440px; }
+    .tm-row.tm-keys { flex-direction: column; align-items: stretch; gap: 10px; }
+    .tm-keys dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 18px; margin: 0; font-size: 11px; letter-spacing: 0.12em; line-height: 1.5; }
+    .tm-keys dt { color: #a9ada7; }
+    .tm-keys dd { margin: 0; text-align: right; color: #e2e5df; }
+    /* wide tracking suits the Latin monospace, not Hangul or kana */
+    html:lang(ko) .tm-btn, html:lang(ja) .tm-btn, html:lang(ko) .tm-row, html:lang(ja) .tm-row, html:lang(ko) .tm-head, html:lang(ja) .tm-head,
+    html:lang(ko) .overlay-action, html:lang(ja) .overlay-action { letter-spacing: 0.08em; }
+    html:lang(ko) .tm-btn:hover, html:lang(ja) .tm-btn:hover, html:lang(ko) .tm-btn:focus-visible, html:lang(ja) .tm-btn:focus-visible { letter-spacing: 0.14em; }
+    html:lang(ko) .tm-keys dl, html:lang(ja) .tm-keys dl { letter-spacing: 0.04em; }
+    /* short windows (a laptop at 125-150% scaling): the settings panel with the key list must still fit */
+    @media (max-height: 760px) {
+      .tm-ttl { font-size: 52px; margin-bottom: 28px; }
+      .tm-head { font-size: 34px; margin-bottom: 28px; }
+      .tm-list { gap: 8px; }
+      #tm-settings .tm-row { padding: 8px 24px; }
+      #tm-settings > .tm-btn { padding: 10px 24px; }
+      .tm-row.tm-keys { gap: 6px; }
+      .tm-keys dl { gap: 2px 18px; line-height: 1.4; }
+    }
     .tm-list.hidden { display: none; }
     .tm-btn {
       font: inherit;
@@ -258,40 +277,96 @@
   <div id="start-overlay" class="overlay title-menu">
     <h1 id="tm-title" class="tm-ttl" data-text="FOOTAGE">FOOTAGE</h1>
     <div id="tm-main" class="tm-list tm-main">
-      <button id="start-action" class="tm-btn tm-primary" disabled>LOADING...</button>
-      <button class="tm-btn" data-open-settings>SETTINGS</button>
+      <button id="start-action" class="tm-btn tm-primary" data-i18n="loading" disabled>LOADING...</button>
+      <button class="tm-btn" data-open-settings data-i18n="settings">SETTINGS</button>
     </div>
     <div id="tm-settings" class="tm-list hidden">
-      <div class="tm-row"><span>AIM</span><button id="set-aim" class="tm-btn">HOLD</button></div>
-      <div class="tm-row"><span>SENSITIVITY</span><input id="set-sens" type="range" min="0.3" max="3" step="0.05" value="1"><span id="set-sens-val" class="tm-val">1.00</span></div>
-      <button id="tm-close-settings" class="tm-btn">&lsaquo; BACK</button>
+      <div class="tm-row"><span data-i18n="aim">AIM</span><button id="set-aim" class="tm-btn">HOLD</button></div>
+      <div class="tm-row"><span data-i18n="sens">SENSITIVITY</span><input id="set-sens" type="range" min="0.3" max="3" step="0.05" value="1"><span id="set-sens-val" class="tm-val">1.00</span></div>
+      <div class="tm-row"><span data-i18n="lang">LANGUAGE</span><button id="set-lang" class="tm-btn">ENGLISH</button></div>
+      <div class="tm-row tm-keys">
+        <span data-i18n="controls" class="tm-keys-head">CONTROLS</span>
+        <dl>
+          <dt data-i18n="k_move">MOVE</dt><dd>W A S D</dd>
+          <dt data-i18n="k_sprint">SPRINT</dt><dd>SHIFT</dd>
+          <dt data-i18n="k_look">LOOK</dt><dd data-i18n="v_look">MOUSE / TOUCHPAD</dd>
+          <dt data-i18n="k_fire">FIRE</dt><dd data-i18n="v_fire">LEFT CLICK / SPACE</dd>
+          <dt data-i18n="k_aim">AIM</dt><dd data-i18n="v_aim">RIGHT CLICK / 2-FINGER TAP</dd>
+          <dt data-i18n="k_reload">RELOAD</dt><dd>R</dd>
+          <dt data-i18n="k_light">FLASHLIGHT</dt><dd>F</dd>
+          <dt data-i18n="k_cam">CAMERA MODE</dt><dd>V</dd>
+          <dt data-i18n="k_pause">PAUSE</dt><dd>ESC</dd>
+        </dl>
+      </div>
+      <button id="tm-close-settings" class="tm-btn" data-i18n="back">&lsaquo; BACK</button>
     </div>
     <div id="start-hints" class="tm-note"></div>
   </div>
 
   <!-- Pause Screen (Esc): same look as the title menu; the settings panel moves in here when opened -->
   <div id="pause-overlay" class="overlay title-menu pause-menu hidden">
-    <h2 class="tm-head">PAUSED</h2>
+    <h2 class="tm-head" data-i18n="paused">PAUSED</h2>
     <div class="tm-list tm-main">
-      <button id="pause-resume" class="tm-btn tm-primary">&#9656; RESUME</button>
-      <button class="tm-btn" data-open-settings>SETTINGS</button>
-      <button id="pause-quit" class="tm-btn">QUIT TO TITLE</button>
+      <button id="pause-resume" class="tm-btn tm-primary" data-i18n="resume">&#9656; RESUME</button>
+      <button class="tm-btn" data-open-settings data-i18n="settings">SETTINGS</button>
+      <button id="pause-quit" class="tm-btn" data-i18n="quit">QUIT TO TITLE</button>
     </div>
   </div>
 
   <!-- Signal Lost Screen -->
   <div id="death-overlay" class="overlay hidden">
     <div class="overlay-dead">NO SIGNAL // CAM-04 TERMINATED</div>
-    <div class="overlay-action">CLICK TO REINITIALIZE FEED</div>
+    <div class="overlay-action" data-i18n="revive">CLICK TO REINITIALIZE FEED</div>
   </div>
+
+  <!-- Menu text in each language (settings: LANGUAGE). Plain script so the load failure notice below can use it too.
+       The OSD and the death screen headline are the camera's own text and stay in English. -->
+  <script>
+    window.FOOTAGE_TEXT = {
+      en: {
+        langName: 'ENGLISH', loading: 'LOADING...', start: '\u25B8 START', settings: 'SETTINGS', aim: 'AIM', hold: 'HOLD', toggle: 'TOGGLE',
+        sens: 'SENSITIVITY', lang: 'LANGUAGE', controls: 'CONTROLS', back: '\u2039 BACK', paused: 'PAUSED', resume: '\u25B8 RESUME',
+        quit: 'QUIT TO TITLE', revive: 'CLICK TO REINITIALIZE FEED',
+        k_move: 'MOVE', k_sprint: 'SPRINT', k_look: 'LOOK', v_look: 'MOUSE / TOUCHPAD', k_fire: 'FIRE', v_fire: 'LEFT CLICK / SPACE',
+        k_aim: 'AIM', v_aim: 'RIGHT CLICK / 2-FINGER TAP', k_reload: 'RELOAD', k_light: 'FLASHLIGHT', k_cam: 'CAMERA MODE', k_pause: 'PAUSE',
+        failed: 'FEED INITIALIZATION FAILED',
+        failedHint: 'Check the internet connection (three.js loads from unpkg.com) and WebGL support, then reload the page.',
+      },
+      ko: {
+        langName: '한국어', loading: '불러오는 중...', start: '\u25B8 시작', settings: '설정', aim: '조준', hold: '누르고 있기', toggle: '전환',
+        sens: '감도', lang: '언어', controls: '조작', back: '\u2039 뒤로', paused: '일시정지', resume: '\u25B8 계속하기',
+        quit: '타이틀로 나가기', revive: '클릭해서 다시 연결',
+        k_move: '이동', k_sprint: '달리기', k_look: '시점', v_look: '마우스 / 터치패드', k_fire: '사격', v_fire: '좌클릭 / Space',
+        k_aim: '조준', v_aim: '우클릭 / 두 손가락 탭', k_reload: '재장전', k_light: '손전등', k_cam: '카메라 모드', k_pause: '일시정지',
+        failed: '영상 연결 실패',
+        failedHint: '인터넷 연결(three.js를 unpkg.com에서 불러옴)과 WebGL 지원을 확인한 뒤 페이지를 새로 고치세요.',
+      },
+      ja: {
+        langName: '日本語', loading: '読み込み中...', start: '\u25B8 スタート', settings: '設定', aim: 'エイム', hold: 'ホールド', toggle: '切り替え',
+        sens: '感度', lang: '言語', controls: '操作', back: '\u2039 戻る', paused: '一時停止', resume: '\u25B8 再開',
+        quit: 'タイトルに戻る', revive: 'クリックで再接続',
+        k_move: '移動', k_sprint: 'ダッシュ', k_look: '視点', v_look: 'マウス / タッチパッド', k_fire: '射撃', v_fire: '左クリック / Space',
+        k_aim: 'エイム', v_aim: '右クリック / 2本指タップ', k_reload: 'リロード', k_light: 'ライト', k_cam: 'カメラモード', k_pause: '一時停止',
+        failed: '映像の接続に失敗しました',
+        failedHint: 'インターネット接続(three.js は unpkg.com から読み込みます)と WebGL 対応を確認してから、ページを再読み込みしてください。',
+      },
+    };
+    // saved choice first, then the browser's language, then English
+    window.footageLang = () => {
+      try { const l = JSON.parse(localStorage.getItem('footage.settings') || '{}').lang; if (FOOTAGE_TEXT[l]) return l; } catch (e) { /* private mode */ }
+      const nav = (navigator.language || '').slice(0, 2);
+      return FOOTAGE_TEXT[nav] ? nav : 'en';
+    };
+    document.documentElement.lang = footageLang();
+  </script>
 
   <!-- Plain script: still runs when the game module cannot (CDN blocked, no WebGL) -->
   <script>
     window.addEventListener('load', () => setTimeout(() => {
       if (window.__game) return;
-      document.getElementById('start-action').textContent = 'FEED INITIALIZATION FAILED';
-      document.getElementById('start-hints').textContent =
-        'Check the internet connection (three.js loads from unpkg.com) and WebGL support, then reload the page.';
+      const T = FOOTAGE_TEXT[footageLang()];
+      document.getElementById('start-action').textContent = T.failed;
+      document.getElementById('start-hints').textContent = T.failedHint;
     }, 0));
   </script>
 
@@ -7654,9 +7729,9 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         }
       }
 
-      // Settings (title menu): aim on hold or toggle, mouse sensitivity. Kept in localStorage.
+      // Settings (title menu): aim on hold or toggle, mouse sensitivity, menu language. Kept in localStorage.
       loadSettings() {
-        const d = { aimToggle: false, sens: 1 };
+        const d = { aimToggle: false, sens: 1, lang: window.footageLang() };
         try { return Object.assign(d, JSON.parse(localStorage.getItem('footage.settings') || '{}')); } catch (e) { return d; }
       }
 
@@ -7666,15 +7741,22 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
 
       bindTitleMenu() {
         const $ = (id) => document.getElementById(id);
-        const panel = $('tm-settings'), aim = $('set-aim'), sens = $('set-sens'), sensVal = $('set-sens-val');
+        const panel = $('tm-settings'), aim = $('set-aim'), sens = $('set-sens'), sensVal = $('set-sens-val'), lang = $('set-lang');
         // one settings panel, shared by the title and the pause menu: it moves in after the menu it was opened from
         let from = $('tm-main');
         this.closeSettings = () => { panel.classList.add('hidden'); from.classList.remove('hidden'); };
         const draw = () => {
-          aim.textContent = this.settings.aimToggle ? 'TOGGLE' : 'HOLD';
+          const T = this.text();
+          document.documentElement.lang = this.settings.lang;
+          for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = T[el.dataset.i18n];
+          const start = $('start-action');
+          if (!start.disabled) start.textContent = T.start; // still loading (or failed): keep that notice
+          aim.textContent = this.settings.aimToggle ? T.toggle : T.hold;
+          lang.textContent = T.langName;
           sens.value = this.settings.sens;
           sensVal.textContent = (+this.settings.sens).toFixed(2);
         };
+        this.drawMenus = draw;
         draw();
         $('start-action').addEventListener('click', () => this.requestLock());
         for (const b of document.querySelectorAll('[data-open-settings]')) {
@@ -7691,6 +7773,11 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         $('pause-quit').addEventListener('click', () => this.quitToTitle());
         aim.addEventListener('click', () => { this.settings.aimToggle = !this.settings.aimToggle; draw(); this.saveSettings(); });
         sens.addEventListener('input', () => { this.settings.sens = +sens.value; draw(); this.saveSettings(); });
+        lang.addEventListener('click', () => {
+          const all = Object.keys(window.FOOTAGE_TEXT);
+          this.settings.lang = all[(all.indexOf(this.settings.lang) + 1) % all.length];
+          draw(); this.saveSettings();
+        });
 
         // hovering the title scrambles it and decodes it back letter by letter
         const title = $('tm-title'), word = 'FOOTAGE', glyphs = '#%&@$/\\|=+<>01_';
@@ -7707,6 +7794,25 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
             if (done >= word.length) { clearInterval(timer); timer = null; }
           }, 32);
         });
+      }
+
+      text() { return window.FOOTAGE_TEXT[this.settings.lang] || window.FOOTAGE_TEXT.en; }
+
+      // Left click or Space: fire (from wherever the gun points, low ready or aimed)
+      fire() {
+        if (!this.weapon.tryFire(this.audio, this.destruction, this.world, this.monster)) return;
+        // The body takes the shot: the view lifts ~0.6° with a slight twist and a nudge back, in one smooth motion
+        const K = this.kick;
+        K.shotPitch.vel += 0.2 + Math.random() * 0.07;
+        K.shotYaw.vel += (Math.random() - 0.35) * 0.18;
+        K.shotRoll.vel += (Math.random() - 0.5) * 0.25;
+        K.shotBack.vel += 0.1;
+        // As in the first version: each shot leaves the view ~1.3° higher (it stays there until the
+        // player pulls the mouse down) and the view jitters hard for ~80 ms
+        const climb = Math.min(AIM_CLIMB, 1.08 - this.lookPitch);
+        this.lookPitch += climb;
+        this.camPitch += climb;
+        this.hitShake = Math.max(this.hitShake, SHOT_SHAKE);
       }
 
       // pause menu -> title: a fresh run next time, the title scene back behind the menu
@@ -7727,6 +7833,7 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         document.addEventListener('pointerlockchange', () => {
           const locked = document.pointerLockElement === this.canvas;
           if (locked) {
+            if (document.activeElement) document.activeElement.blur(); // Space/Enter must not press the menu button just clicked
             this.closeSettings();
             this.title.stop();
             if (this.isDead) this.resetPlayer();
@@ -7761,23 +7868,10 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
           this.lookPitch = THREE.MathUtils.clamp(this.lookPitch - dy * sens, -1.08, 1.08);
         });
 
-        // Left: fire (from wherever the gun points, low ready or aimed). Right (held): raise the gun to aim.
+        // Left: fire. Right (held, or toggled in settings): raise the gun to aim.
         window.addEventListener('mousedown', (e) => {
           if (!this.isPlaying) return;
-          if (e.button === 0 && this.weapon.tryFire(this.audio, this.destruction, this.world, this.monster)) {
-            // The body takes the shot: the view lifts ~0.6° with a slight twist and a nudge back, in one smooth motion
-            const K = this.kick;
-            K.shotPitch.vel += 0.2 + Math.random() * 0.07;
-            K.shotYaw.vel += (Math.random() - 0.35) * 0.18;
-            K.shotRoll.vel += (Math.random() - 0.5) * 0.25;
-            K.shotBack.vel += 0.1;
-            // As in the first version: each shot leaves the view ~1.3° higher (it stays there until the
-            // player pulls the mouse down) and the view jitters hard for ~80 ms
-            const climb = Math.min(AIM_CLIMB, 1.08 - this.lookPitch);
-            this.lookPitch += climb;
-            this.camPitch += climb;
-            this.hitShake = Math.max(this.hitShake, SHOT_SHAKE);
-          }
+          if (e.button === 0) this.fire();
           else if (e.button === 2) this.weapon.aiming = this.settings.aimToggle ? !this.weapon.aiming : true;
         });
         window.addEventListener('mouseup', (e) => {
@@ -7795,6 +7889,9 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
           if (this.isPlaying && c === 'KeyR') this.weapon.startReload(this.audio);
           if (this.isPlaying && c === 'KeyF') this.weapon.toggleFlashlight(this.audio);
           if (this.isPlaying && c === 'KeyV') this.toggleCamMode();
+          // Space fires too, so on a touchpad the right hand only steers. One shot per press (semi-auto):
+          // held-key repeats are ignored. preventDefault keeps a focused menu button from being pressed.
+          if (this.isPlaying && c === 'Space') { e.preventDefault(); if (!e.repeat) this.fire(); }
         });
 
         window.addEventListener('keyup', (e) => {
@@ -7804,6 +7901,7 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
           if (c === 'KeyA') this.keys.a = false;
           if (c === 'KeyD') this.keys.d = false;
           if (c === 'ShiftLeft' || c === 'ShiftRight') this.keys.shift = false;
+          if (this.isPlaying && c === 'Space') e.preventDefault(); // buttons fire their click on Space's keyup
         });
 
         window.addEventListener('resize', () => {
@@ -8567,7 +8665,7 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         window.__game.__THREE = THREE; // for the test harness
         window.__game.__HAND_BOUNCE = HAND_BOUNCE;
         const startBtn = document.getElementById('start-action');
-        startBtn.textContent = '\u25B8 START';
+        startBtn.textContent = window.__game.text().start;
         startBtn.disabled = false;
       } catch (err) {
         console.error('Initialization failed:', err);
