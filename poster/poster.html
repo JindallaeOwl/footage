@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>김대식의 인간 vs 기계 — 진로독서 포스터</title>
+<style>
+@font-face { font-family: P; font-weight: 400; src: url("fonts/Pretendard-Regular.otf"); }
+@font-face { font-family: P; font-weight: 500; src: url("fonts/Pretendard-Medium.otf"); }
+@font-face { font-family: P; font-weight: 700; src: url("fonts/Pretendard-Bold.otf"); }
+@font-face { font-family: P; font-weight: 900; src: url("fonts/Pretendard-Black.otf"); }
+@page { size: A4 portrait; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --ink: #16202e; --sub: #4a5568; --line: #d7dde6;
+  --human: #e4572e; --machine: #2a6fdb; --bg: #f6f7f9;
+}
+html, body { width: 210mm; height: 297mm; }
+body { font-family: P, sans-serif; color: var(--ink); background: #fff; font-size: 8.6pt; line-height: 1.5; word-break: keep-all; }
+.page { width: 210mm; height: 297mm; display: flex; flex-direction: column; overflow: hidden; }
+
+/* ---------- 헤더 ---------- */
+header { position: relative; background: var(--ink); color: #fff; padding: 9mm 11mm 7mm; overflow: hidden; }
+header::before { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(105deg, rgba(228,87,46,.35) 0 49.6%, transparent 49.6% 50.4%, rgba(42,111,219,.35) 50.4%); }
+header > * { position: relative; }
+.kicker { font-size: 8pt; letter-spacing: .25em; font-weight: 500; opacity: .85; }
+.vs { display: flex; align-items: baseline; gap: 4mm; margin: 2mm 0 1mm; font-weight: 900; line-height: 1; }
+.vs .h { font-size: 40pt; color: #ffb59e; }
+.vs .x { font-size: 18pt; color: #fff; opacity: .9; }
+.vs .m { font-size: 40pt; color: #a9c8ff; }
+h1 { font-size: 17pt; font-weight: 700; margin-top: 3mm; }
+h1 small { display: block; font-size: 9pt; font-weight: 400; opacity: .85; margin-top: 1.2mm; }
+.book { position: absolute; right: 11mm; top: 9mm; text-align: right; font-size: 7.6pt; opacity: .9; line-height: 1.55; }
+.book b { font-size: 9pt; }
+
+/* ---------- 본문 ---------- */
+main { flex: 1; padding: 6mm 11mm 0; display: grid; grid-template-columns: 1fr 1fr; gap: 5mm 6mm; align-content: start; }
+section { position: relative; }
+.full { grid-column: 1 / -1; }
+h2 { display: flex; align-items: center; gap: 2.2mm; font-size: 11.5pt; font-weight: 900; margin-bottom: 2mm; padding-bottom: 1.4mm; border-bottom: 1.6px solid var(--ink); }
+h2 .n { display: inline-grid; place-items: center; width: 6mm; height: 6mm; border-radius: 50%; background: var(--ink); color: #fff; font-size: 8.5pt; }
+h3 { font-size: 9pt; font-weight: 700; margin: 1.6mm 0 .6mm; color: var(--machine); }
+ul { padding-left: 3.6mm; }
+li { margin-bottom: .5mm; }
+li::marker { color: var(--human); }
+b, strong { font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 1.2mm; margin-top: .8mm; }
+.chips span { border: 1px solid var(--line); background: var(--bg); border-radius: 10mm; padding: .3mm 2.2mm; font-size: 7.8pt; }
+
+/* 미래 전망: 사람 vs 기계 비교 */
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; margin-top: 1mm; }
+.card { border-radius: 2mm; padding: 2.2mm 2.6mm; }
+.card.m { background: #eaf1fd; border-left: 3px solid var(--machine); }
+.card.h { background: #fdeee9; border-left: 3px solid var(--human); }
+.card h4 { font-size: 8.4pt; font-weight: 700; margin-bottom: .6mm; }
+.card ul { padding-left: 3.2mm; font-size: 8pt; }
+.note { font-size: 7.6pt; color: var(--sub); margin-top: 1.6mm; }
+
+/* 사회적 가치 */
+.values { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; }
+.value { background: var(--bg); border-radius: 2mm; padding: 2.4mm; }
+.value .ico { font-size: 13pt; line-height: 1; margin-bottom: 1mm; }
+.value h4 { font-size: 8.6pt; font-weight: 700; margin-bottom: .6mm; }
+.value p { font-size: 7.9pt; }
+
+/* 책 비평 */
+.review { background: var(--ink); color: #fff; border-radius: 3mm; padding: 4mm 5mm; display: grid; grid-template-columns: 1.15fr 1fr; gap: 5mm; }
+.review h2 { border-color: #fff; color: #fff; }
+.review h2 .n { background: #fff; color: var(--ink); }
+.review h3 { color: #a9c8ff; }
+.review .good h3 { color: #ffb59e; }
+.review p { margin-bottom: 1.4mm; }
+.quote { font-size: 10.5pt; font-weight: 700; line-height: 1.45; border-left: 3px solid var(--human); padding-left: 3mm; margin: 1mm 0 2.4mm; }
+.stars { color: #ffcf5c; letter-spacing: .1em; font-size: 10pt; }
+.rec { margin-top: 2mm; font-size: 8pt; background: rgba(255,255,255,.08); border-radius: 2mm; padding: 2mm 2.6mm; }
+
+/* ---------- 푸터 ---------- */
+footer { margin-top: auto; padding: 3.2mm 11mm 5mm; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1.25fr; gap: 6mm; font-size: 7pt; color: var(--sub); }
+footer h5 { font-size: 7.6pt; color: var(--ink); font-weight: 700; margin-bottom: .8mm; }
+.members { display: grid; grid-template-columns: repeat(2, 1fr); gap: .6mm 3mm; }
+.members span { border-bottom: 1px dotted #aab; padding: .4mm 0; color: var(--ink); font-size: 8pt; }
+footer ol { padding-left: 3.4mm; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <div class="kicker">2학년 창체진로 · 진로독서 캠페인</div>
+  <div class="vs"><span class="h">인간</span><span class="x">VS</span><span class="m">기계</span></div>
+  <h1>기계를 가르치는 사람, <span style="color:#a9c8ff">인공지능 연구원</span>
+    <small>“기계가 똑똑해질수록, 인간다움을 묻는 직업”</small></h1>
+  <div class="book"><b>『김대식의 인간 vs 기계』</b><br>김대식 지음 · 동아시아 · 2016</div>
+</header>
+
+<main>
+
+  <!-- 1. 직업 소개 -->
+  <section>
+    <h2><span class="n">1</span>직업 소개</h2>
+    <h3>어떤 일을 하나요?</h3>
+    <ul>
+      <li>데이터를 모으고 다듬어 <b>인공지능 모델을 설계·학습</b>시킨다</li>
+      <li>모델이 얼마나 정확하고 공정한지 <b>시험하고 고친다</b></li>
+      <li>의료·교통·제조 등 현장의 문제를 <b>AI로 풀 방법</b>을 연구한다</li>
+    </ul>
+    <h3>필요한 역량</h3>
+    <ul>
+      <li><b>수학</b>(확률·통계, 선형대수, 미적분)과 <b>프로그래밍</b>(Python 등)</li>
+      <li>끝까지 원인을 찾는 <b>문제 해결력</b>과 끈기</li>
+      <li>기술이 사람에게 미칠 영향을 생각하는 <b>윤리 의식</b></li>
+    </ul>
+    <h3>준비 과정</h3>
+    <div class="chips">
+      <span>컴퓨터공학</span><span>인공지능학</span><span>전기전자공학</span><span>수학·통계학</span><span>뇌·인지과학</span>
+    </div>
+    <div class="chips">
+      <span>정보처리기사</span><span>빅데이터분석기사</span><span>대학원 진학(석·박사)</span><span>코딩·AI 프로젝트 경험</span>
+    </div>
+  </section>
+
+  <!-- 2. 미래 전망 -->
+  <section>
+    <h2><span class="n">2</span>직업의 미래 전망</h2>
+    <p>생성형 AI가 빠르게 퍼지면서 거의 모든 산업이 AI를 도입하고 있다. 세계경제포럼(WEF)의 「일자리의 미래 2025」 보고서는 <b>‘AI·머신러닝 전문가’를 가장 빠르게 늘어날 직업</b> 가운데 하나로 꼽았다.<sup>[1]</sup></p>
+    <div class="compare">
+      <div class="card m">
+        <h4>🤖 기계가 대신할 일</h4>
+        <ul>
+          <li>단순한 코드 작성</li>
+          <li>반복적인 데이터 정리</li>
+          <li>정해진 규칙의 테스트</li>
+        </ul>
+      </div>
+      <div class="card h">
+        <h4>🧑 사람이 더 중요해질 일</h4>
+        <ul>
+          <li>어떤 문제를 풀지 정하기</li>
+          <li>AI의 안전·공정성 검증</li>
+          <li>사회와 기술을 잇는 설명</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note">→ AI 연구원도 AI 도구와 <b>함께</b> 일하게 된다. 코드를 치는 능력보다 <b>질문을 던지고 판단하는 능력</b>이 더 중요해질 것이다.</p>
+  </section>
+
+  <!-- 3. 사회적 가치 -->
+  <section class="full">
+    <h2><span class="n">3</span>직업의 사회적 가치</h2>
+    <div class="values">
+      <div class="value"><div class="ico">🏥</div><h4>생명을 지키는 기술</h4>
+        <p>의료 영상에서 질병의 흔적을 빨리 찾아내고, 신약 개발 기간을 줄이는 데 쓰인다.</p></div>
+      <div class="value"><div class="ico">♿</div><h4>누구나 쓰는 기술</h4>
+        <p>음성 인식·자동 번역·사물 설명 AI는 장애인, 노인, 외국인의 생활 장벽을 낮춘다.</p></div>
+      <div class="value"><div class="ico">⚖️</div><h4>믿을 수 있는 기술</h4>
+        <p>편견 없는 데이터와 안전 장치를 만들어 AI가 사람을 차별하거나 해치지 않게 지킨다.</p></div>
+    </div>
+  </section>
+
+  <!-- 4. 책 비평 -->
+  <section class="full review">
+    <div>
+      <h2><span class="n">4</span>AI 연구원의 눈으로 읽은 책</h2>
+      <div class="quote">“기계가 사람을 이기는 날,<br>우리는 무엇을 준비해야 할까?”</div>
+      <p>2016년 알파고가 이세돌 9단을 이긴 사건을 계기로 쓰인 책이다. 뇌과학자인 저자는 인공지능의 역사부터 <b>딥러닝</b>의 원리, <b>약한 AI와 강한 AI</b>의 차이, 일자리의 변화까지 쉬운 말로 풀어낸다.</p>
+      <p>책은 “기계가 무엇을 할 수 있는가”를 넘어 <b>“그렇다면 인간은 무엇인가”</b>를 끝까지 묻는다. AI를 만드는 사람에게 기술만큼 철학이 필요하다는 것을 느끼게 해 준다.</p>
+    </div>
+    <div>
+      <div class="good">
+        <h3>👍 좋았던 점</h3>
+        <ul>
+          <li>어려운 AI 개념을 뇌과학과 연결해 이해하기 쉽다</li>
+          <li>기술 설명에서 그치지 않고 사회·윤리 문제까지 다룬다</li>
+        </ul>
+      </div>
+      <h3>🤔 아쉬운 점</h3>
+      <ul>
+        <li>2016년에 나온 책이라 ChatGPT 같은 <b>생성형 AI</b> 이야기는 없다. 지금 읽는다면 최신 뉴스와 함께 읽기를 권한다</li>
+      </ul>
+      <div class="rec">
+        <span class="stars">★★★★☆</span><br>
+        <b>이런 친구에게 추천!</b> AI 관련 학과를 꿈꾸는 친구, “AI가 내 일자리를 뺏을까?” 걱정해 본 친구
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div>
+    <h5>참여 학생 (학번 · 이름)</h5>
+    <div class="members">
+      <span>20___ &nbsp;○○○</span><span>20___ &nbsp;○○○</span>
+      <span>20___ &nbsp;○○○</span><span>20___ &nbsp;○○○</span>
+    </div>
+  </div>
+  <div>
+    <h5>출처</h5>
+    <ol>
+      <li>World Economic Forum, 「The Future of Jobs Report 2025」, 2025.</li>
+      <li>김대식, 『김대식의 인간 vs 기계』, 동아시아, 2016.</li>
+      <li>커리어넷 직업정보 ‘인공지능 연구원’ (career.go.kr) · 워크넷 직업정보</li>
+    </ol>
+  </div>
+</footer>
+
+</div>
+</body>
+</html>
