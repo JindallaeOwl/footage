@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>김대식의 인간 vs 기계 — 진로독서 포스터</title>
+<style>
+@font-face { font-family: P; font-weight: 400; src: url("fonts/Pretendard-Regular.otf"); }
+@font-face { font-family: P; font-weight: 500; src: url("fonts/Pretendard-Medium.otf"); }
+@font-face { font-family: P; font-weight: 600; src: url("fonts/Pretendard-SemiBold.otf"); }
+@font-face { font-family: P; font-weight: 700; src: url("fonts/Pretendard-Bold.otf"); }
+@font-face { font-family: P; font-weight: 800; src: url("fonts/Pretendard-ExtraBold.otf"); }
+@font-face { font-family: P; font-weight: 900; src: url("fonts/Pretendard-Black.otf"); }
+@page { size: A4 portrait; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root { --k: #111; --r: #ff3b1f; --g: #8a8a8a; --paper: #fbfaf7; }
+html, body { width: 210mm; height: 297mm; }
+body { font-family: P, sans-serif; color: var(--k); background: var(--paper); font-size: 8.8pt; line-height: 1.55; word-break: keep-all; -webkit-print-color-adjust: exact; }
+.page { position: relative; width: 210mm; height: 297mm; overflow: hidden; display: flex; flex-direction: column; padding: 0 10mm; }
+
+.strip { flex-shrink: 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 7mm 0 1.6mm; border-bottom: 1.2pt solid var(--k); font-size: 7.4pt; font-weight: 600; letter-spacing: .02em; }
+.strip span:nth-child(2) { font-weight: 800; }
+
+.hero { flex-shrink: 0; position: relative; height: 117mm; }
+.hum { position: absolute; left: -3.5mm; top: 3mm; font-size: 205pt; font-weight: 900; line-height: .86; letter-spacing: -.075em; }
+.mac { position: absolute; right: -2.5mm; top: 63mm; width: 150mm; height: 54mm; font-size: 178pt; font-weight: 900; line-height: .86; letter-spacing: -.075em; }
+.mac span { position: absolute; right: 0; top: 0; white-space: nowrap; }
+.mac .s1 { clip-path: inset(0 0 80% 0); transform: translateX(-3mm); }
+.mac .s2 { clip-path: inset(20% 0 62% 0); transform: translateX(1.5mm); }
+.mac .s3 { clip-path: inset(38% 0 47% 0); transform: translateX(-7mm); color: var(--r); }
+.mac .s4 { clip-path: inset(53% 0 30% 0); transform: translateX(0); }
+.mac .s5 { clip-path: inset(70% 0 14% 0); transform: translateX(-2mm); }
+.mac .s6 { clip-path: inset(86% 0 0 0); transform: translateX(1mm); }
+.bgimg { position: absolute; right: 18mm; top: 52mm; width: 135mm; opacity: .26; -webkit-mask-image: radial-gradient(ellipse 58% 62% at 62% 58%, #000 45%, transparent 100%); mask-image: radial-gradient(ellipse 58% 62% at 62% 58%, #000 45%, transparent 100%); }
+.bgimg2 { position: absolute; left: 12mm; top: 0; width: 140mm; opacity: .22; -webkit-mask-image: radial-gradient(ellipse 62% 64% at 60% 45%, #000 45%, transparent 100%); mask-image: radial-gradient(ellipse 62% 64% at 60% 45%, #000 45%, transparent 100%); }
+.vs { position: absolute; left: 1mm; top: 80mm; writing-mode: vertical-rl; font-size: 40pt; font-weight: 900; color: var(--r); letter-spacing: -.02em; line-height: 1; }
+.ask { position: absolute; right: 0; top: 4mm; width: 48mm; font-size: 9.4pt; font-weight: 700; line-height: 1.45; text-align: right; }
+.ask small { display: block; margin-top: 2mm; font-size: 7.2pt; font-weight: 500; color: var(--g); line-height: 1.5; }
+.v-book { position: absolute; right: -1mm; top: 34mm; writing-mode: vertical-rl; font-size: 8pt; font-weight: 700; letter-spacing: .08em; }
+.v-book i { font-style: normal; font-weight: 500; color: var(--g); }
+.vs-sub { position: absolute; left: 1mm; top: 70mm; font-size: 6.8pt; font-weight: 600; color: var(--g); line-height: 1.4; }
+
+.thesis { flex-shrink: 0; display: flex; align-items: baseline; gap: 4mm; border-top: 1.2pt solid var(--k); border-bottom: .5pt solid var(--k); padding: 1.6mm 0 1.4mm; }
+.thesis .t { font-size: 19pt; font-weight: 900; letter-spacing: -.04em; line-height: 1.1; }
+.thesis .t s { text-decoration: none; position: relative; color: var(--g); }
+.thesis .t s::after { content: ""; position: absolute; left: -2%; right: -2%; top: 52%; height: 2.6pt; background: var(--r); transform: rotate(-4deg); }
+.thesis .t b { color: var(--r); font-weight: 900; }
+.thesis .d { font-size: 8.4pt; font-weight: 800; line-height: 1.4; }
+
+main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(12, 1fr); column-gap: 4mm; row-gap: 5mm; padding-top: 3.6mm; align-content: start; }
+.c12 { grid-column: span 12; } .c6 { grid-column: span 6; } .c7 { grid-column: span 7; } .c5 { grid-column: span 5; }
+.h { display: flex; align-items: baseline; gap: 2mm; margin-bottom: 1.4mm; }
+.h .no { font-size: 17pt; font-weight: 900; color: var(--r); letter-spacing: -.04em; line-height: 1; }
+.h h2 { font-size: 11pt; font-weight: 900; letter-spacing: -.02em; }
+.h .rule { flex: 1; height: 0; border-bottom: .5pt solid var(--k); transform: translateY(-1mm); }
+h3 { font-size: 10pt; font-weight: 900; letter-spacing: -.02em; margin-bottom: .6mm; }
+h3 em { font-style: normal; color: var(--r); }
+p { margin-bottom: 1mm; }
+b { font-weight: 800; }
+.kv { display: grid; grid-template-columns: 11mm 1fr; column-gap: 2mm; font-size: 8.2pt; line-height: 1.5; }
+.kv dt { font-weight: 800; color: var(--g); }
+.jobs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8mm; }
+.jobs > div + div { border-left: .5pt solid var(--k); padding-left: 8mm; }
+
+.vsrow { display: grid; grid-template-columns: auto auto auto; justify-content: start; column-gap: 7mm; gap: 3mm; align-items: start; margin: 1.6mm 0 1mm; font-size: 8.4pt; }
+.vsrow .lab { font-size: 7pt; font-weight: 800; margin-bottom: .4mm; }
+.vsrow .mid { font-size: 13pt; font-weight: 900; color: var(--r); line-height: 1; padding-top: 4.5mm; letter-spacing: -.02em; }
+.vsrow .m .lab { color: var(--g); }
+.vsrow .r .lab { color: var(--r); }
+sup { font-size: 6pt; color: var(--r); font-weight: 800; }
+
+.vals { counter-reset: v; }
+.vals div { display: grid; grid-template-columns: 7mm 1fr; padding: 1.1mm 0; border-bottom: .5pt solid #cfcfcf; font-size: 8.3pt; line-height: 1.45; }
+.vals div:last-child { border-bottom: 0; }
+.vals div::before { counter-increment: v; content: "0" counter(v); font-weight: 900; color: var(--r); font-size: 8pt; padding-top: .3mm; }
+.vals b { display: block; font-size: 9.2pt; }
+
+.review p { font-size: 8.5pt; }
+.pm { display: grid; grid-template-columns: auto 1fr; column-gap: 2.4mm; row-gap: .4mm; margin-top: 1.4mm; font-size: 8.3pt; }
+.pm dt { font-weight: 900; }
+.pm dt.minus { color: var(--r); }
+.stars { margin-top: 1.6mm; font-size: 8.3pt; font-weight: 700; }
+.stars span { color: var(--r); letter-spacing: .1em; margin-right: 1.4mm; }
+
+.voice { position: relative; padding-left: 4mm; border-left: 2.4pt solid var(--r); }
+.voice .lab { font-size: 7pt; font-weight: 800; color: var(--g); }
+.voice .big { font-size: 17pt; font-weight: 900; line-height: 1.18; letter-spacing: -.045em; margin: 1mm 0 1.8mm; }
+.voice .big em { font-style: normal; color: var(--r); }
+.voice p { font-size: 8.4pt; line-height: 1.6; }
+
+footer { flex-shrink: 0; margin-top: auto; display: grid; grid-template-columns: auto 1fr; gap: 8mm; border-top: 1.2pt solid var(--k); padding: 2mm 0 5mm; font-size: 6.9pt; color: #555; line-height: 1.5; }
+footer .lab { font-weight: 900; color: var(--k); font-size: 7pt; margin-bottom: .4mm; }
+.team { display: flex; gap: 4mm; font-size: 8.8pt; font-weight: 800; color: var(--k); }
+.team i { font-style: normal; font-weight: 500; color: var(--g); font-size: 7.6pt; margin-right: .8mm; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<div class="strip"><span>2학년 창체진로 · 진로독서 캠페인</span><span>『김대식의 인간 vs 기계』 김대식 · 동아시아 · 2016</span><span>2026</span></div>
+
+<div class="hero">
+  <img class="bgimg2" src="liberty_halftone.png" alt="">
+  <div class="hum">인간</div>
+  <div class="ask">기계가 사람을 이기는 날,<br>우리는 무엇을<br>준비해야 할까?
+    <small>2016년 3월, 알파고가<br>이세돌 9단을 이겼다.</small></div>
+    <div class="vs-sub">느끼고, 묻고,<br>판단하는 존재 ↑</div>
+  <div class="vs">vs</div>
+  <img class="bgimg" src="robots_halftone.png" alt="">
+  <div class="mac">
+    <span class="s1">기계</span><span class="s2">기계</span><span class="s3">기계</span>
+    <span class="s4">기계</span><span class="s5">기계</span><span class="s6">기계</span>
+  </div>
+</div>
+
+<div class="thesis">
+  <div class="d">AI 소프트웨어 개발자와 산업공학 엔지니어의 눈으로 읽다</div>
+</div>
+
+<main>
+
+  <section class="c12">
+    <div class="h"><span class="no">01</span><h2>직업 소개</h2><span class="rule"></span></div>
+    <div class="jobs">
+      <div>
+        <h3>AI 소프트웨어 개발자 <em>/</em> 연구원</h3>
+        <dl class="kv">
+          <dt>하는 일</dt><dd>데이터로 <b>AI 모델을 설계·학습</b>시키고 서비스로 만든다. AI가 정확하고 공정한지 시험하고 고친다.</dd>
+          <dt>역량</dt><dd>수학·통계, Python, 문제 해결력, AI 윤리</dd>
+          <dt>준비</dt><dd>컴퓨터공학·인공지능학과, 정보처리기사, 대학원</dd>
+        </dl>
+      </div>
+      <div>
+        <h3>산업공학 엔지니어</h3>
+        <dl class="kv">
+          <dt>하는 일</dt><dd>사람·기계·자원이 <b>가장 효율적으로</b> 움직이는 시스템을 설계한다. 공정·물류·품질 관리, 안전한 작업 환경.</dd>
+          <dt>역량</dt><dd>수학·통계, 최적화, 데이터 분석, 소통 능력</dd>
+          <dt>준비</dt><dd>산업(경영)공학과, 품질경영기사, 물류관리사</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="c6">
+    <div class="h"><span class="no">02</span><h2>미래 전망</h2><span class="rule"></span></div>
+    <p>세계경제포럼은 <b>AI·머신러닝 전문가</b>를 가장 빠르게 늘어날 직업 중 하나로 꼽았다.<sup>1</sup> 스마트팩토리가 늘면서 AI와 공정을 함께 아는 <b>산업공학 엔지니어</b>의 역할도 커진다.</p>
+    <div class="vsrow">
+      <div class="m"><div class="lab">기계가 맡을 일</div>단순 코드 작성<br>반복 데이터 정리<br>정해진 테스트</div>
+      <div class="mid">vs</div>
+      <div class="r"><div class="lab">사람이 맡을 일</div>풀 문제 정하기<br>안전·공정성 판단<br>사람과 기술 잇기</div>
+    </div>
+  </section>
+
+  <section class="c6">
+    <div class="h"><span class="no">03</span><h2>사회적 가치</h2><span class="rule"></span></div>
+    <div class="vals">
+      <div><span><b>생명을 지키는 기술</b>의료 영상에서 질병을 빨리 찾고 신약 개발을 앞당긴다.</span></div>
+      <div><span><b>모두를 위한 기술</b>음성 인식·번역 AI로 장애인·노인의 생활 장벽을 낮춘다.</span></div>
+      <div><span><b>안전한 일터</b>위험한 일은 기계에게, 사람은 더 안전한 환경에서 일하게 한다.</span></div>
+    </div>
+  </section>
+
+  <section class="c7 review">
+    <div class="h"><span class="no">04</span><h2>책 비평</h2><span class="rule"></span></div>
+    <p>알파고가 이세돌 9단을 이긴 2016년, 뇌과학자인 저자가 <b>딥러닝</b>, <b>약한 AI와 강한 AI</b>, 일자리의 변화를 쉽게 풀어낸 책. 그리고 끝까지 <b>“그렇다면 인간은 무엇인가”</b>를 묻는다.</p>
+    <dl class="pm">
+      <dt>＋</dt><dd>AI 개념을 뇌과학과 연결해 쉽게 설명하고, 윤리·사회 문제까지 다룬다.</dd>
+      <dt class="minus">－</dt><dd>2016년 책이라 ChatGPT 같은 생성형 AI 이야기는 없다.</dd>
+    </dl>
+    <div class="stars"><span>★★★★☆</span>AI 진로를 꿈꾸는 친구에게 추천</div>
+  </section>
+
+  <section class="c5 voice">
+    <div class="lab">AI 소프트웨어 개발자를 꿈꾸며</div>
+    <div class="big">똑똑한 AI보다<br><em>믿을 수 있는</em> AI를<br>만들고 싶다.</div>
+    <p>처음엔 ‘AI가 얼마나 똑똑해질까’만 궁금했다. 책을 읽고 나니 더 중요한 질문은 ‘AI가 사람을 위해 무엇을 해야 할까’였다. 알파고의 승리도 결국 그것을 만든 사람들의 결과라고 느꼈다.</p>
+  </section>
+
+</main>
+
+<footer>
+  <div>
+    <div class="lab">참여 학생</div>
+    <div class="team"><span><i>20506</i>김우진</span><span><i>20516</i>이서진</span><span><i>20522</i>조호근</span><span><i>20526</i>황인우</span></div>
+  </div>
+  <div>
+    <div class="lab">출처</div>
+    1. World Economic Forum, 「The Future of Jobs Report 2025」, 2025. &nbsp;2. 김대식, 『김대식의 인간 vs 기계』, 동아시아, 2016.<br>
+    3. 커리어넷(career.go.kr) 직업·학과 정보 &nbsp;※ 배경 그림: 책 표지(동아시아, 들라크루아 「민중을 이끄는 자유의 여신」 변형) 일부를 망점 처리
+  </div>
+</footer>
+
+</div>
+</body>
+</html>
