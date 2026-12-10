@@ -42,9 +42,9 @@ body { font-family: P, sans-serif; color: var(--k); background: var(--paper); fo
 .thesis .t s { text-decoration: none; position: relative; color: var(--g); }
 .thesis .t s::after { content: ""; position: absolute; left: -2%; right: -2%; top: 52%; height: 2.6pt; background: var(--r); transform: rotate(-4deg); }
 .thesis .t b { color: var(--r); font-weight: 900; }
-.thesis .d { margin-left: auto; font-size: 7.6pt; font-weight: 600; text-align: right; line-height: 1.4; }
+.thesis .d { font-size: 8.4pt; font-weight: 800; line-height: 1.4; }
 
-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(12, 1fr); column-gap: 4mm; row-gap: 3.2mm; padding-top: 3mm; align-content: start; }
+main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(12, 1fr); column-gap: 4mm; row-gap: 5mm; padding-top: 3.6mm; align-content: start; }
 .c12 { grid-column: span 12; } .c6 { grid-column: span 6; } .c7 { grid-column: span 7; } .c5 { grid-column: span 5; }
 .h { display: flex; align-items: baseline; gap: 2mm; margin-bottom: 1.4mm; }
 .h .no { font-size: 17pt; font-weight: 900; color: var(--r); letter-spacing: -.04em; line-height: 1; }
@@ -59,9 +59,9 @@ b { font-weight: 800; }
 .jobs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8mm; }
 .jobs > div + div { border-left: .5pt solid var(--k); padding-left: 8mm; }
 
-.vsrow { display: grid; grid-template-columns: 1fr auto 1fr; gap: 3mm; align-items: start; margin: 1.6mm 0 1mm; font-size: 8.4pt; }
+.vsrow { display: grid; grid-template-columns: auto auto auto; justify-content: start; column-gap: 7mm; gap: 3mm; align-items: start; margin: 1.6mm 0 1mm; font-size: 8.4pt; }
 .vsrow .lab { font-size: 7pt; font-weight: 800; margin-bottom: .4mm; }
-.vsrow .mid { font-size: 14pt; font-weight: 900; color: var(--r); line-height: 1; padding-top: 3mm; }
+.vsrow .mid { font-size: 13pt; font-weight: 900; color: var(--r); line-height: 1; padding-top: 4.5mm; letter-spacing: -.02em; }
 .vsrow .m .lab { color: var(--g); }
 .vsrow .r .lab { color: var(--r); }
 sup { font-size: 6pt; color: var(--r); font-weight: 800; }
@@ -109,8 +109,7 @@ footer .lab { font-weight: 900; color: var(--k); font-size: 7pt; margin-bottom: 
 </div>
 
 <div class="thesis">
-  <div class="t">인간 <s>vs</s> <b>+</b> 기계</div>
-  <div class="d">AI 소프트웨어 개발자와<br>산업공학 엔지니어의 눈으로 읽다</div>
+  <div class="d">AI 소프트웨어 개발자와 산업공학 엔지니어의 눈으로 읽다</div>
 </div>
 
 <main>
@@ -142,7 +141,7 @@ footer .lab { font-weight: 900; color: var(--k); font-size: 7pt; margin-bottom: 
     <p>세계경제포럼은 <b>AI·머신러닝 전문가</b>를 가장 빠르게 늘어날 직업 중 하나로 꼽았다.<sup>1</sup> 스마트팩토리가 늘면서 AI와 공정을 함께 아는 <b>산업공학 엔지니어</b>의 역할도 커진다.</p>
     <div class="vsrow">
       <div class="m"><div class="lab">기계가 맡을 일</div>단순 코드 작성<br>반복 데이터 정리<br>정해진 테스트</div>
-      <div class="mid">→</div>
+      <div class="mid">vs</div>
       <div class="r"><div class="lab">사람이 맡을 일</div>풀 문제 정하기<br>안전·공정성 판단<br>사람과 기술 잇기</div>
     </div>
   </section>
