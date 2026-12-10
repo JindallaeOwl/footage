@@ -15,37 +15,37 @@
   --human: #e4572e; --machine: #2a6fdb; --bg: #f6f7f9;
 }
 html, body { width: 210mm; height: 297mm; }
-body { font-family: P, sans-serif; color: var(--ink); background: #fff; font-size: 8.6pt; line-height: 1.5; word-break: keep-all; }
+body { font-family: P, sans-serif; color: var(--ink); background: #fff; font-size: 8.3pt; line-height: 1.45; word-break: keep-all; }
 .page { width: 210mm; height: 297mm; display: flex; flex-direction: column; overflow: hidden; }
 
 /* ---------- 헤더 ---------- */
-header { position: relative; background: var(--ink); color: #fff; padding: 9mm 11mm 7mm; overflow: hidden; }
+header { flex-shrink: 0; position: relative; background: var(--ink); color: #fff; padding: 7mm 11mm 5.5mm; overflow: hidden; }
 header::before { content: ""; position: absolute; inset: 0;
   background: linear-gradient(105deg, rgba(228,87,46,.35) 0 49.6%, transparent 49.6% 50.4%, rgba(42,111,219,.35) 50.4%); }
 header > * { position: relative; }
 .kicker { font-size: 8pt; letter-spacing: .25em; font-weight: 500; opacity: .85; }
 .vs { display: flex; align-items: baseline; gap: 4mm; margin: 2mm 0 1mm; font-weight: 900; line-height: 1; }
-.vs .h { font-size: 40pt; color: #ffb59e; }
+.vs .h { font-size: 32pt; color: #ffb59e; }
 .vs .x { font-size: 18pt; color: #fff; opacity: .9; }
-.vs .m { font-size: 40pt; color: #a9c8ff; }
-h1 { font-size: 17pt; font-weight: 700; margin-top: 3mm; }
+.vs .m { font-size: 32pt; color: #a9c8ff; }
+h1 { font-size: 15pt; font-weight: 700; margin-top: 2mm; }
 h1 small { display: block; font-size: 9pt; font-weight: 400; opacity: .85; margin-top: 1.2mm; }
-.book { position: absolute; right: 11mm; top: 9mm; text-align: right; font-size: 7.6pt; opacity: .9; line-height: 1.55; }
+.book { position: absolute; right: 11mm; top: 7mm; text-align: right; font-size: 7.6pt; opacity: .9; line-height: 1.55; }
 .book b { font-size: 9pt; }
 
 /* ---------- 본문 ---------- */
-main { flex: 1; padding: 6mm 11mm 0; display: grid; grid-template-columns: 1fr 1fr; gap: 5mm 6mm; align-content: start; }
+main { flex: 1 1 auto; min-height: 0; padding: 4.5mm 11mm 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3.6mm 6mm; align-content: start; }
 section { position: relative; }
 .full { grid-column: 1 / -1; }
-h2 { display: flex; align-items: center; gap: 2.2mm; font-size: 11.5pt; font-weight: 900; margin-bottom: 2mm; padding-bottom: 1.4mm; border-bottom: 1.6px solid var(--ink); }
+h2 { display: flex; align-items: center; gap: 2.2mm; font-size: 11.5pt; font-weight: 900; margin-bottom: 1.4mm; padding-bottom: 1.1mm; border-bottom: 1.6px solid var(--ink); }
 h2 .n { display: inline-grid; place-items: center; width: 6mm; height: 6mm; border-radius: 50%; background: var(--ink); color: #fff; font-size: 8.5pt; }
-h3 { font-size: 9pt; font-weight: 700; margin: 1.6mm 0 .6mm; color: var(--machine); }
+h3 { font-size: 8.8pt; font-weight: 700; margin: 1.2mm 0 .4mm; color: var(--machine); }
 ul { padding-left: 3.6mm; }
 li { margin-bottom: .5mm; }
 li::marker { color: var(--human); }
 b, strong { font-weight: 700; }
 .chips { display: flex; flex-wrap: wrap; gap: 1.2mm; margin-top: .8mm; }
-.chips span { border: 1px solid var(--line); background: var(--bg); border-radius: 10mm; padding: .3mm 2.2mm; font-size: 7.8pt; }
+.chips span { border: 1px solid var(--line); background: var(--bg); border-radius: 10mm; padding: .1mm 2mm; font-size: 7.5pt; }
 
 /* 미래 전망: 사람 vs 기계 비교 */
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; margin-top: 1mm; }
@@ -57,14 +57,17 @@ b, strong { font-weight: 700; }
 .note { font-size: 7.6pt; color: var(--sub); margin-top: 1.6mm; }
 
 /* 사회적 가치 */
+.ie { background: #fdf6f3; border-radius: 3mm; padding: 2.4mm 4mm; }
+.ie-grid { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 4mm; }
+.ie-grid h3 { margin-top: 0; color: var(--human); }
 .values { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; }
-.value { background: var(--bg); border-radius: 2mm; padding: 2.4mm; }
-.value .ico { font-size: 13pt; line-height: 1; margin-bottom: 1mm; }
+.value { background: var(--bg); border-radius: 2mm; padding: 2mm 2.4mm; }
+.value .ico { display:inline; font-size: 10pt; line-height: 1; margin-bottom: 1mm; }
 .value h4 { font-size: 8.6pt; font-weight: 700; margin-bottom: .6mm; }
 .value p { font-size: 7.9pt; }
 
 /* 책 비평 */
-.review { background: var(--ink); color: #fff; border-radius: 3mm; padding: 4mm 5mm; display: grid; grid-template-columns: 1.15fr 1fr; gap: 5mm; }
+.review { background: var(--ink); color: #fff; border-radius: 3mm; padding: 3mm 5mm; display: grid; grid-template-columns: 1.15fr 1fr; gap: 5mm; }
 .review h2 { border-color: #fff; color: #fff; }
 .review h2 .n { background: #fff; color: var(--ink); }
 .review h3 { color: #a9c8ff; }
@@ -75,7 +78,7 @@ b, strong { font-weight: 700; }
 .rec { margin-top: 2mm; font-size: 8pt; background: rgba(255,255,255,.08); border-radius: 2mm; padding: 2mm 2.6mm; }
 
 /* ---------- 푸터 ---------- */
-footer { margin-top: auto; padding: 3.2mm 11mm 5mm; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1.25fr; gap: 6mm; font-size: 7pt; color: var(--sub); }
+footer { flex-shrink: 0; margin-top: auto; padding: 2.6mm 11mm 4.5mm; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1.25fr; gap: 6mm; font-size: 7pt; color: var(--sub); }
 footer h5 { font-size: 7.6pt; color: var(--ink); font-weight: 700; margin-bottom: .8mm; }
 .members { display: grid; grid-template-columns: repeat(2, 1fr); gap: .6mm 3mm; }
 .members span { border-bottom: 1px dotted #aab; padding: .4mm 0; color: var(--ink); font-size: 8pt; }
@@ -89,7 +92,7 @@ footer ol { padding-left: 3.4mm; }
   <div class="kicker">2학년 창체진로 · 진로독서 캠페인</div>
   <div class="vs"><span class="h">인간</span><span class="x">VS</span><span class="m">기계</span></div>
   <h1>기계를 가르치는 사람, <span style="color:#a9c8ff">인공지능 연구원</span>
-    <small>“기계가 똑똑해질수록, 인간다움을 묻는 직업”</small></h1>
+    <small>+ 사람과 기계를 잇는 <span style="color:#ffb59e">산업공학 엔지니어</span> · “기계가 똑똑해질수록, 인간다움을 묻는 직업”</small></h1>
   <div class="book"><b>『김대식의 인간 vs 기계』</b><br>김대식 지음 · 동아시아 · 2016</div>
 </header>
 
@@ -97,7 +100,7 @@ footer ol { padding-left: 3.4mm; }
 
   <!-- 1. 직업 소개 -->
   <section>
-    <h2><span class="n">1</span>직업 소개</h2>
+    <h2><span class="n">1</span>직업 소개 ① 인공지능 연구원</h2>
     <h3>어떤 일을 하나요?</h3>
     <ul>
       <li>데이터를 모으고 다듬어 <b>인공지능 모델을 설계·학습</b>시킨다</li>
@@ -141,18 +144,47 @@ footer ol { padding-left: 3.4mm; }
         </ul>
       </div>
     </div>
+    <p class="note">→ 스마트팩토리·물류 자동화가 늘면서 <b>산업공학 엔지니어</b>도 AI가 만든 데이터를 해석하고 공정을 다시 설계하는 역할이 커지고 있다.</p>
     <p class="note">→ AI 연구원도 AI 도구와 <b>함께</b> 일하게 된다. 코드를 치는 능력보다 <b>질문을 던지고 판단하는 능력</b>이 더 중요해질 것이다.</p>
+  </section>
+
+  <!-- 1-2. 산업공학 -->
+  <section class="full ie">
+    <h2><span class="n">1</span>직업 소개 ② 산업공학과 · 산업공학 엔지니어</h2>
+    <div class="ie-grid">
+      <div>
+        <h3>어떤 일을 하나요?</h3>
+        <ul>
+          <li>사람·기계·자원·정보가 <b>가장 효율적으로 움직이도록</b> 시스템을 설계한다</li>
+          <li>생산 공정 최적화, <b>물류·공급망 관리</b>, 품질 관리를 맡는다</li>
+          <li><b>인간공학</b>: 사람이 기계와 안전하고 편하게 일하는 환경을 만든다</li>
+        </ul>
+      </div>
+      <div>
+        <h3>필요 역량 · 준비 과정</h3>
+        <ul>
+          <li><b>수학·통계</b>, 최적화, 데이터 분석, 프로그래밍</li>
+          <li>현장과 사람을 이해하는 <b>소통 능력</b>과 시스템 사고</li>
+        </ul>
+        <div class="chips"><span>산업공학과</span><span>산업경영공학과</span><span>품질경영기사</span><span>물류관리사</span></div>
+      </div>
+      <div class="ie-link">
+        <h3>진출 분야</h3>
+        <div class="chips"><span>스마트팩토리 엔지니어</span><span>물류·SCM 전문가</span><span>품질관리 엔지니어</span><span>데이터 분석가</span><span>경영 컨설턴트</span></div>
+        <p class="note">💡 책과의 연결: 산업공학은 ‘인간 <b>vs</b> 기계’가 아니라 ‘인간 <b>+</b> 기계’를 설계하는 학문이다.</p>
+      </div>
+    </div>
   </section>
 
   <!-- 3. 사회적 가치 -->
   <section class="full">
     <h2><span class="n">3</span>직업의 사회적 가치</h2>
     <div class="values">
-      <div class="value"><div class="ico">🏥</div><h4>생명을 지키는 기술</h4>
+      <div class="value"><h4><span class="ico">🏥</span> 생명을 지키는 기술</h4>
         <p>의료 영상에서 질병의 흔적을 빨리 찾아내고, 신약 개발 기간을 줄이는 데 쓰인다.</p></div>
-      <div class="value"><div class="ico">♿</div><h4>누구나 쓰는 기술</h4>
+      <div class="value"><h4><span class="ico">♿</span> 누구나 쓰는 기술</h4>
         <p>음성 인식·자동 번역·사물 설명 AI는 장애인, 노인, 외국인의 생활 장벽을 낮춘다.</p></div>
-      <div class="value"><div class="ico">⚖️</div><h4>믿을 수 있는 기술</h4>
+      <div class="value"><h4><span class="ico">⚖️</span> 믿을 수 있는 기술</h4>
         <p>편견 없는 데이터와 안전 장치를 만들어 AI가 사람을 차별하거나 해치지 않게 지킨다.</p></div>
     </div>
   </section>
@@ -190,8 +222,8 @@ footer ol { padding-left: 3.4mm; }
   <div>
     <h5>참여 학생 (학번 · 이름)</h5>
     <div class="members">
-      <span>20___ &nbsp;○○○</span><span>20___ &nbsp;○○○</span>
-      <span>20___ &nbsp;○○○</span><span>20___ &nbsp;○○○</span>
+      <span>20506 &nbsp;김우진</span><span>20516 &nbsp;이서진</span>
+      <span>20522 &nbsp;조호근</span><span>20526 &nbsp;황인우</span>
     </div>
   </div>
   <div>
@@ -199,7 +231,7 @@ footer ol { padding-left: 3.4mm; }
     <ol>
       <li>World Economic Forum, 「The Future of Jobs Report 2025」, 2025.</li>
       <li>김대식, 『김대식의 인간 vs 기계』, 동아시아, 2016.</li>
-      <li>커리어넷 직업정보 ‘인공지능 연구원’ (career.go.kr) · 워크넷 직업정보</li>
+      <li>커리어넷 직업정보 ‘인공지능 연구원’ · 학과정보 ‘산업공학과’ (career.go.kr)</li>
     </ol>
   </div>
 </footer>
