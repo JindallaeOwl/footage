@@ -180,7 +180,9 @@
     @keyframes tmSl1 { 0% { clip-path: inset(10% 0 70% 0); transform: translateX(-5px); } 33% { clip-path: inset(30% 0 62% 0); transform: translateX(4px); } 66% { clip-path: inset(18% 0 66% 0); transform: translateX(-3px); } 100% { clip-path: inset(4% 0 80% 0); transform: translateX(5px); } }
     @keyframes tmSl2 { 0% { clip-path: inset(25% 0 60% 0); transform: translateX(4px); } 50% { clip-path: inset(5% 0 82% 0); transform: translateX(-4px); } 100% { clip-path: inset(15% 0 70% 0); transform: translateX(3px); } }
     .tm-list { display: flex; flex-direction: column; gap: 12px; width: 300px; }
-    #tm-main, #tm-settings { min-height: 164px; } /* the title stays put when the panel swaps */
+    .tm-main, #tm-settings { min-height: 172px; } /* the heading stays put when the settings panel swaps in */
+    .overlay.pause-menu { background: linear-gradient(90deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.45) 42%, rgba(0, 0, 0, 0.25) 100%); }
+    .tm-head { margin: 0 0 44px; font-size: 44px; font-weight: 400; letter-spacing: 0.32em; color: #e2e5df; }
     #tm-settings { width: 380px; }
     .tm-list.hidden { display: none; }
     .tm-btn {
@@ -255,9 +257,9 @@
   <!-- Title Screen: menu over the live title scene -->
   <div id="start-overlay" class="overlay title-menu">
     <h1 id="tm-title" class="tm-ttl" data-text="FOOTAGE">FOOTAGE</h1>
-    <div id="tm-main" class="tm-list">
+    <div id="tm-main" class="tm-list tm-main">
       <button id="start-action" class="tm-btn tm-primary" disabled>LOADING...</button>
-      <button id="tm-open-settings" class="tm-btn">SETTINGS</button>
+      <button class="tm-btn" data-open-settings>SETTINGS</button>
     </div>
     <div id="tm-settings" class="tm-list hidden">
       <div class="tm-row"><span>AIM</span><button id="set-aim" class="tm-btn">HOLD</button></div>
@@ -267,12 +269,13 @@
     <div id="start-hints" class="tm-note"></div>
   </div>
 
-  <!-- Pause / Re-Lock Screen -->
-  <div id="pause-overlay" class="overlay subtle-bg hidden">
-    <div class="overlay-tag">CAM-04 // SIGNAL PAUSED</div>
-    <div class="overlay-action">CLICK TO RESUME FEED</div>
-    <div class="overlay-hints">
-      WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; RMB Aim &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; R Reload &nbsp;&middot;&nbsp; F Flashlight &nbsp;&middot;&nbsp; V Switch Cam Mode A/B
+  <!-- Pause Screen (Esc): same look as the title menu; the settings panel moves in here when opened -->
+  <div id="pause-overlay" class="overlay title-menu pause-menu hidden">
+    <h2 class="tm-head">PAUSED</h2>
+    <div class="tm-list tm-main">
+      <button id="pause-resume" class="tm-btn tm-primary">&#9656; RESUME</button>
+      <button class="tm-btn" data-open-settings>SETTINGS</button>
+      <button id="pause-quit" class="tm-btn">QUIT TO TITLE</button>
     </div>
   </div>
 
@@ -7464,8 +7467,10 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
 
       bindTitleMenu() {
         const $ = (id) => document.getElementById(id);
-        const main = $('tm-main'), panel = $('tm-settings'), aim = $('set-aim'), sens = $('set-sens'), sensVal = $('set-sens-val');
-        const show = (settings) => { main.classList.toggle('hidden', settings); panel.classList.toggle('hidden', !settings); };
+        const panel = $('tm-settings'), aim = $('set-aim'), sens = $('set-sens'), sensVal = $('set-sens-val');
+        // one settings panel, shared by the title and the pause menu: it moves in after the menu it was opened from
+        let from = $('tm-main');
+        this.closeSettings = () => { panel.classList.add('hidden'); from.classList.remove('hidden'); };
         const draw = () => {
           aim.textContent = this.settings.aimToggle ? 'TOGGLE' : 'HOLD';
           sens.value = this.settings.sens;
@@ -7473,8 +7478,18 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         };
         draw();
         $('start-action').addEventListener('click', () => this.requestLock());
-        $('tm-open-settings').addEventListener('click', () => show(true));
-        $('tm-close-settings').addEventListener('click', () => show(false));
+        for (const b of document.querySelectorAll('[data-open-settings]')) {
+          b.addEventListener('click', () => {
+            this.closeSettings();
+            from = b.closest('.tm-main');
+            from.after(panel);
+            from.classList.add('hidden');
+            panel.classList.remove('hidden');
+          });
+        }
+        $('tm-close-settings').addEventListener('click', () => this.closeSettings());
+        $('pause-resume').addEventListener('click', () => this.requestLock());
+        $('pause-quit').addEventListener('click', () => this.quitToTitle());
         aim.addEventListener('click', () => { this.settings.aimToggle = !this.settings.aimToggle; draw(); this.saveSettings(); });
         sens.addEventListener('input', () => { this.settings.sens = +sens.value; draw(); this.saveSettings(); });
 
@@ -7495,15 +7510,25 @@ material.sheenColor *= mRib * (0.6 + 0.6 * gCord) + 0.55 * mSmo + 0.15 * mPal + 
         });
       }
 
+      // pause menu -> title: a fresh run next time, the title scene back behind the menu
+      quitToTitle() {
+        this.closeSettings();
+        this.pauseOverlay.classList.add('hidden');
+        this.weapon.aiming = false;
+        this.resetPlayer();
+        this.title.start();
+        this.startOverlay.classList.remove('hidden');
+      }
+
       bindEvents() {
         this.bindTitleMenu();
-        this.pauseOverlay.addEventListener('click', () => this.requestLock());
         // The death screen stays up until the lock succeeds, so a failed request can be retried
         this.deathOverlay.addEventListener('click', () => this.requestLock());
 
         document.addEventListener('pointerlockchange', () => {
           const locked = document.pointerLockElement === this.canvas;
           if (locked) {
+            this.closeSettings();
             this.title.stop();
             if (this.isDead) this.resetPlayer();
             this.audio.resume();
